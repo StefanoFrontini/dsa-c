@@ -30,6 +30,7 @@ struct Stream {
   TailFn tail_fn; /* la coda ritardata: funzione... */
   void *env; /* ...più il suo ambiente */
   /* Tappa 2: aggiungi qui i campi che servono alla memoizzazione. */
+  Stream *result;
 };
 
 /* Lo stream vuoto è il puntatore NULL. */

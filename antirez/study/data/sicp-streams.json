@@ -3,7 +3,7 @@
     "id": "sicp-streams",
     "title": "Stream (SICP 3.5) in TypeScript",
     "summary": "Il capitolo 3.5 di SICP implementato a tappe con test: coda ritardata e valutazione eager, memoizzazione e memoria, map/filter pigri, closure, stream infiniti definiti implicitamente (integers, fibs, primes), poi serie, ritardo esplicito e segnali come ponte verso il player audio in C; infine i generatori JS a confronto (pigri ma senza memoria) e i ponti stream ↔ generatore; per chiudere l'animazione del picture language (iterate, cycle, play: lo stream dice cosa, l'orologio dice quando); poi gli stessi stream in C (sicp/streams-c), dove la closure si scrive a mano e la memoria diventa esplicita.",
-    "period": "2026-10-03/2026-11-04",
+    "period": "2026-10-03/2026-11-07",
     "turns": []
   },
   "concepts": [
@@ -247,6 +247,29 @@
         "audio/sdl3-audiostream"
       ],
       "difficulty": 2
+    },
+    {
+      "id": "sicp-streams/c-memo-nella-cella",
+      "title": "Stream in C: la memo dentro la cella",
+      "summary": "Tappa 2 in C: la memo sta nella cella e il flag è tail_fn messo a NULL dopo il calcolo (result e env non vanno: NULL è un loro valore valido). Il flag è della cella, non della fine dello stream. &ones è pendente solo se forzato per la prima volta fuori dal frame. Due thread: data race (mutex, atomici, call_once o attori). Flag prima o dopo: crash rumoroso o stream troncato in silenzio con una coda rientrante.",
+      "turns": [],
+      "projects": [
+        "sicp-streams"
+      ],
+      "code_refs": [
+        "sicp/streams-c/stream.h",
+        "sicp/streams-c/stream.c",
+        "sicp/streams-c/test/test_02_memo.c"
+      ],
+      "related": [
+        "sicp-streams/memo",
+        "sicp-streams/c-closure-a-mano",
+        "sicp-streams/closure-variabile",
+        "sicp-streams/animazione",
+        "sicp-streams/generatori",
+        "memoria-c/dangling-pointer-stack"
+      ],
+      "difficulty": 3
     }
   ],
   "projects": [
@@ -255,9 +278,9 @@
       "title": "SICP 3.5 Streams in TypeScript (percorso a tappe)",
       "path": "sicp/streams/src/stream.ts, sicp/streams/src/generators.ts, sicp/streams/src/animation.ts, sicp/streams/test/, sicp/language-picture/animation.ts, sicp/streams-c/",
       "status": "working",
-      "last_modified": "2026-11-04",
+      "last_modified": "2026-11-07",
       "build": "cd sicp/streams && npm run typecheck (tsc --noEmit) → nessun errore",
-      "run": "cd sicp/streams && npm test → 54/54 (9 tappe); cd sicp/streams-c && make t1 → 6/6 (tappa 1 in C)",
+      "run": "cd sicp/streams && npm test → 54/54 (9 tappe); cd sicp/streams-c && make t1 t2 → 6/6 e 4/4 (tappe 1-2 in C)",
       "works": [
         "tappa 1: cons_stream con coda ritardata, take che non forza oltre il necessario, array_to_stream, integers_from",
         "tappa 2: memo con flag separato, cons_stream memoizzato",
@@ -267,12 +290,13 @@
         "tappe 6-7: integral (integrando come thunk) e solve; sign_change_detector, zero_crossings con lo 0 davanti, smooth, smoothed_zero_crossings come composizione",
         "tappa 8: generatori JS (integers_from_gen, take_gen, map_gen, filter_gen come cicli), ponti stream_to_gen/gen_to_stream, sieve_gen",
         "tappa 9 (src/animation.ts): iterate (f dentro la coda, un passo per livello), cycle circolare con k celle, play con requestAnimationFrame come orologio (indice assoluto dal primo frame, elementi in ritardo saltati senza disegnarli, avanzamento con un ciclo, stop); colla con il browser (sicp/language-picture/animation.ts): livelli di right_split con iterate, andata e ritorno 0…5…1 con take + cycle, play con requestAnimationFrame, verificata nel browser",
-        "stream in C, tappa 1 (sicp/streams-c/stream.c): cons_stream/stream_tail con TailFn + ambiente sull'heap, take e stream_ref come cicli (un milione di elementi a stack costante), integers_from, stream_enumerate_interval, array_to_stream (prende in prestito l'array), allocazioni solo quando nasce una cella"
+        "stream in C, tappa 1 (sicp/streams-c/stream.c): cons_stream/stream_tail con TailFn + ambiente sull'heap, take e stream_ref come cicli (un milione di elementi a stack costante), integers_from, stream_enumerate_interval, array_to_stream (prende in prestito l'array), allocazioni solo quando nasce una cella",
+        "stream in C, tappa 2: memo dentro la cella, tail_fn messo a NULL come flag \"già calcolata\" (anche la coda vuota si memoizza), ones implicito con &ones"
       ],
       "missing": [
-        "stream in C: tappe 2-3 (memo nella cella; map, filter, operazioni con contesto), poi 4-6 da preparare (ownership e refcount, cicli: refcount o arena, ponte verso il player)"
+        "stream in C: tappa 3 (map, filter, operazioni con contesto), poi 4-6 da preparare (ownership e refcount, cicli: refcount o arena, ponte verso il player)"
       ],
-      "next_step": "Stream in C, tappa 2: memo dentro la cella (make t2), poi tappa 3 (make t3).",
+      "next_step": "Stream in C, tappa 3: stream_map, stream_map2, stream_filter, add/mul/scale_stream con un contesto void *ctx (make t3).",
       "concepts": [
         "sicp-streams/thunk-eager",
         "sicp-streams/memo",
@@ -286,7 +310,8 @@
         "sicp-streams/segnali",
         "sicp-streams/generatori",
         "sicp-streams/animazione",
-        "sicp-streams/c-closure-a-mano"
+        "sicp-streams/c-closure-a-mano",
+        "sicp-streams/c-memo-nella-cella"
       ]
     }
   ],
@@ -667,6 +692,36 @@
       "concept": "sicp-streams/c-closure-a-mano",
       "difficulty": 2,
       "a": "Ogni coda forzata sposta il cursore per tutte le celle: forzare due volte la coda della stessa cella su `{10, 20, 30}` dà 20 e poi 30, e una `take(s, 5)` successiva dà solo `10`. I test passano perché leggono ogni stream una volta sola e in ordine: ogni coda è forzata una volta, quella della cella k prima di quella della k+1, e il cursore coincide per caso con la posizione giusta. È un generatore, non uno stream: lo stato avanza a ogni lettura invece di essere un valore rileggibile. Con la memo della tappa 2 diventerebbe corretto (ogni coda forzata al massimo una volta e in ordine, come `gen_to_stream`), ma la correttezza dipenderebbe da quell'invariante e l'ambiente condiviso porrebbe il problema di chi lo libera (tappa 4). La soluzione semplice è un ambiente per cella: `{ next, end }`, 16 byte."
+    },
+    {
+      "q": "In C, come si distingue \"coda non ancora calcolata\" da \"coda calcolata ed è lo stream vuoto\" senza aggiungere un campo? Perché non vanno bene `result` o `env`?",
+      "concept": "sicp-streams/c-memo-nella-cella",
+      "difficulty": 2,
+      "a": "Con `tail_fn`: dopo il calcolo lo si mette a `NULL`, e `tail_fn == NULL` vuol dire \"calcolata\" qualunque sia il risultato; in quel caso si restituisce `result` così com'è, anche se è `NULL` (lo stream vuoto). Un puntatore a una funzione che esiste non è mai `NULL`, quindi è un valore libero. `result == NULL` è ambiguo (non calcolata, oppure calcolata e vuota): usato per decidere, ricalcola le code vuote. `env == NULL` è un ambiente valido già alla nascita della cella (`cons_stream(1, spy_tail, THE_EMPTY_STREAM)`): usato come flag, quella coda non verrebbe mai forzata."
+    },
+    {
+      "q": "Perché mettere `tail_fn = NULL` solo quando la coda calcolata è vuota non funziona?",
+      "concept": "sicp-streams/c-memo-nella-cella",
+      "difficulty": 2,
+      "a": "Il flag deve rispondere a \"questa cella ha già calcolato la sua coda?\", che vale per ogni cella forzata, non a \"lo stream finisce qui?\", che vale solo per l'ultima. Azzerando `tail_fn` solo per le code vuote, le celle con una coda non vuota la ricalcolano a ogni `stream_tail` (8 code invece di 4 nel test \"rileggere non ricalcola\"); se poi l'`if` restituisce sempre `THE_EMPTY_STREAM` invece di `result`, il valore salvato non viene mai usato. Una versione a due flag (`result != NULL` per le calcolate non vuote, `tail_fn == NULL` per quelle vuote) è corretta ma ha due `if` e lascia `tail_fn` ed `env` nelle celle calcolate. Con l'invariante unico basta un `if`."
+    },
+    {
+      "q": "Nel test `ones_implicito` l'ambiente è `&ones`, l'indirizzo di una variabile locale del test. Quando diventerebbe un puntatore pendente? Perché dopo la prima forzatura non è più un problema?",
+      "concept": "sicp-streams/c-memo-nella-cella",
+      "difficulty": 2,
+      "a": "`Stream *ones;` è dichiarata dentro la funzione di test, quindi vive nel suo frame; la cella salva il suo indirizzo come `env`. Finché la funzione è in esecuzione il frame è vivo e tutto funziona. Se la funzione restituisse lo stream (`return ones;`) e qualcuno forzasse la coda per la prima volta dopo, `ones_tail` leggerebbe uno stack morto. Dopo la prima forzatura invece la memo ha salvato `result = ones` (la cella stessa) e `stream_tail` non chiama più `tail_fn` né legge `env`: la memo taglia la dipendenza dalla variabile. In TypeScript la closure teneva viva la variabile; in C la sua vita è a carico tuo."
+    },
+    {
+      "q": "`stream_tail` scrive dentro la cella. Cosa succede se due thread forzano la stessa coda nello stesso momento? Quali rimedi?",
+      "concept": "sicp-streams/c-memo-nella-cella",
+      "difficulty": 3,
+      "a": "Entrambi possono vedere `tail_fn != NULL` e calcolare la coda due volte: due celle diverse come coda (una persa, e i consumatori non vedono più la stessa cella) e una sorgente con effetti, come `gen_to_stream` o un ring buffer, letta due volte. Inoltre senza sincronizzazione compilatore e CPU possono riordinare le scritture: un thread può vedere `tail_fn == NULL` prima di `result` aggiornato e restituire `NULL`, cioè uno stream che finisce per sbaglio. In C11 è una data race, comportamento indefinito (non una corruzione dell'heap: le scritture sono di puntatori allineati). Rimedi: un mutex per cella o globale; atomici con release/acquire (scrivere `result` e poi `tail_fn = NULL` con release, leggere `tail_fn` con acquire); `pthread_once`/`call_once`, perché la memo è proprio \"esegui una volta\"; oppure non condividere le celle, come nel modello ad attori, dove ogni stream ha un solo proprietario e fra attori viaggiano valori."
+    },
+    {
+      "q": "Se `stream_tail` azzerasse `tail_fn` prima di chiamarla (salvandola in una variabile locale), cosa cambierebbe? E con una coda che forza la coda della sua stessa cella?",
+      "concept": "sicp-streams/c-memo-nella-cella",
+      "difficulty": 3,
+      "a": "Per gli stream normali (`ones`, `integers_from`, `fibs`) niente: nessuna `tail_fn` forza la coda della propria cella (in `fibs` la coda della seconda cella forza quella della prima, già calcolata). Con una coda rientrante, flag dopo la chiamata: la chiamata interna trova ancora `tail_fn` impostato e richiama la funzione, ricorsione infinita e crash per stack overflow (`exit=139`). Flag prima: la chiamata interna crede la coda calcolata e restituisce `result`, ancora `NULL`, quindi lo stream finisce in silenzio (`exit=0`, risultato sbagliato). Un crash rumoroso è meglio di un risultato sbagliato silenzioso. La terza via è uno stato \"in calcolo\" che rileva il rientro e si ferma con un messaggio chiaro: è il blackhole di GHC, che in Haskell stampa `<<loop>>`."
     }
   ]
 }

@@ -26,18 +26,15 @@ static void *xmalloc(size_t size) {
  * ------------------------------------------------------------------------- */
 
 Stream *cons_stream(Value head, TailFn tail_fn, void *env) {
-  // (void)head, (void)tail_fn, (void)env;
   Stream *s = xmalloc(sizeof(Stream));
   s->head = head;
   s->tail_fn = tail_fn;
   s->env = env;
+  s->result = THE_EMPTY_STREAM;
   return s;
-  // TODO(1);
 }
 
 Value stream_head(Stream *s) {
-  // (void)s;
-  // TODO(1);
   if (s == THE_EMPTY_STREAM) {
     fprintf(stderr, "stream is empty\n");
     abort();
@@ -46,28 +43,27 @@ Value stream_head(Stream *s) {
 }
 
 Stream *stream_tail(Stream *s) {
-  // (void)s;
-  // TODO(1);
   if (s == THE_EMPTY_STREAM) {
     fprintf(stderr, "stream is empty\n");
     abort();
   }
-  return s->tail_fn(s->env);
+  if (s->tail_fn == NULL) {
+    return s->result;
+  }
+  Stream *result = s->tail_fn(s->env);
+  s->result = result;
+  s->tail_fn = NULL;
+  return result;
 }
 
 Value stream_ref(Stream *s, size_t n) {
-  // (void)s, (void)n;
-  // TODO(1);
   while (n--) {
     s = stream_tail(s);
   }
   return stream_head(s);
-  // return n == 0 ? stream_head(s) : stream_ref(stream_tail(s), n - 1);
 }
 
 size_t take(Stream *s, size_t n, Value *out) {
-  // (void)s, (void)n, (void)out;
-  // TODO(1);
   size_t i = 0;
   for (; i < n; i++) {
     if (s == THE_EMPTY_STREAM) break;
