@@ -1,5 +1,5 @@
 # SICP 3.5 Streams in TypeScript e in C (percorso a tappe)  — stato: working
-Path: `sicp/streams/src/stream.ts`, `sicp/streams/src/generators.ts`, `sicp/streams/src/animation.ts`, `sicp/streams/test/`, `sicp/streams-c/` · Percorso: `sicp/streams/README.md`, `sicp/streams-c/README.md` · Ultima modifica: 2026-11-07
+Path: `sicp/streams/src/stream.ts`, `sicp/streams/src/generators.ts`, `sicp/streams/src/animation.ts`, `sicp/streams/test/`, `sicp/streams-c/` · Percorso: `sicp/streams/README.md`, `sicp/streams-c/README.md` · Ultima modifica: 2026-11-11
 
 ## Cosa fa
 Implementazione degli stream del capitolo 3.5 di SICP (edizione JS) a tappe, con le firme fissate in
@@ -19,7 +19,7 @@ make t1                              # tappa 1 in C (t2, t3; make test per tutte
 
 ## Esito verifica
 - 9 tappe: 54/54 test (`npm test`), typecheck senza errori (2026-10-31).
-- Stream in C, tappa 1: 6/6 (`make t1`, ASan e UBSan puliti, 2026-11-04); tappa 2: 4/4 (`make t2`, 2026-11-07).
+- Stream in C, tappa 1: 6/6 (`make t1`, ASan e UBSan puliti, 2026-11-04); tappa 2: 4/4 (`make t2`, 2026-11-07); tappe 1-3: 16/16 (`make test`, 2026-11-11).
 
 ## Cosa funziona
 - Tappa 1: `cons_stream` con coda ritardata, `take` che non forza oltre l'ultimo elemento, `array_to_stream`, `integers_from`.
@@ -34,9 +34,10 @@ make t1                              # tappa 1 in C (t2, t3; make test per tutte
 
 - Stream in C, tappa 1 (`sicp/streams-c/stream.c`): coda come `TailFn` + ambiente sull'heap, `take` e `stream_ref` come cicli (un milione di elementi a stack costante), `integers_from`, `stream_enumerate_interval`, `array_to_stream` che prende in prestito l'array, allocazioni solo quando nasce una cella.
 - Stream in C, tappa 2: memo dentro la cella, con `tail_fn` messo a `NULL` come flag "già calcolata" (anche la coda vuota si memoizza); `ones` implicito con `&ones`.
+- Stream in C, tappa 3: `stream_map`/`stream_map2` con un contesto `void *ctx` preso in prestito, `stream_filter` come ciclo, `add_streams`/`mul_streams` con `stream_map2`, `scale_stream` con il fattore copiato sull'heap; `fibs` implicito lineare grazie alla memo.
 
 ## Cosa manca
-- Stream in C: tappa 3 (map, filter, operazioni con un contesto), poi le tappe 4-6 da preparare (chi possiede le celle, cicli: refcount o arena, ponte verso il player).
+- Stream in C: le tappe 4-6 da preparare (chi possiede le celle, cicli: refcount o arena, ponte verso il player).
 - La prima bozza `sicp/streams/streams.ts` (commentata) resta come storia: `make_stream(h, t)` riceveva la coda già calcolata e andava in stack overflow.
 - `sicp/pair.ts` (commentato): esperimenti di coppia procedurale (SICP 2.1.3, es. 2.4); `pair.ts:53` `head2` restituisce `p` inesistente.
 
@@ -53,6 +54,7 @@ make t1                              # tappa 1 in C (t2, t3; make test per tutte
 - [Animazione: lo stream dice cosa, l'orologio dice quando](../notes/sicp-streams.md#animazione-lo-stream-dice-cosa-lorologio-dice-quando)
 - [Stream in C: la closure scritta a mano](../notes/sicp-streams.md#stream-in-c-la-closure-scritta-a-mano)
 - [Stream in C: la memo dentro la cella](../notes/sicp-streams.md#stream-in-c-la-memo-dentro-la-cella)
+- [Stream in C: map, filter e il contesto](../notes/sicp-streams.md#stream-in-c-map-filter-e-il-contesto)
 
 ## Prossimo passo consigliato
-**Stream in C, tappa 3** (`make t3`): `stream_map`, `stream_filter` e le operazioni con un contesto `void *ctx`; poi la domanda vera, chi possiede le celle (tappa 4).
+**Stream in C, tappa 4**: chi possiede le celle (`retain`/`release` come in toyforth, un contatore di celle vive); poi i cicli di `ones` e `fibs` (tappa 5: refcount o arena).

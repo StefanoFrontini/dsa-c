@@ -3,9 +3,9 @@
 #include "test.h"
 
 static int calls;
-static Stream *spy_tail(void *env) {
+static Stream *spy_tail(void *env) { /* tappa 4: la coda è un riferimento nuovo */
   calls++;
-  return (Stream *)env;
+  return stream_retain((Stream *)env);
 }
 
 /* 0, 1, 2, ... come integers_from, ma conta le code calcolate. env punta al prossimo valore. */
@@ -55,8 +55,9 @@ static void rileggere_non_ricalcola(void) {
 }
 
 /* `const ones = cons_stream(1, () => ones)`: la lambda catturava la *variabile* ones.
- * In C catturare una variabile vuol dire passare il suo indirizzo. */
-static Stream *ones_tail(void *env) { return *(Stream **)env; }
+ * In C catturare una variabile vuol dire passare il suo indirizzo.
+ * Tappa 4: la coda è un riferimento nuovo a ones, che resta anche alla variabile. */
+static Stream *ones_tail(void *env) { return stream_retain(*(Stream **)env); }
 
 static void ones_implicito(void) {
   Stream *ones;

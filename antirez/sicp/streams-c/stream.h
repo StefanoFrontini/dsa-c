@@ -1,7 +1,7 @@
 /* SICP JS 3.5 — stream in C.
  * Le firme sono fissate (i test le usano), i corpi li scrivi tu in stream.c,
  * una tappa alla volta. Percorso e domande: README.md. Test: `make test` oppure
- * `make t1` (solo la tappa 1).
+ * `make t1` (solo la tappa 1), `make t2`, ...
  *
  * In TypeScript la coda era una lambda: `() => integers_from(n + 1)`. In C non
  * ci sono closure, quindi la coda diventa due cose: una funzione (TailFn) e il
@@ -24,6 +24,10 @@ typedef struct Stream Stream;
  * coda. */
 typedef Stream *(*TailFn)(void *env);
 
+/* Tappa 4: rilascia un ambiente posseduto da una cella (libera la sua memoria e
+ * rilascia gli stream che contiene). Vedi cons_stream_owning. */
+typedef void (*EnvRelease)(void *env);
+
 struct Stream {
   Value head;
   // Stream *(*tail_fn)(void *env);
@@ -31,6 +35,8 @@ struct Stream {
   void *env; /* ...più il suo ambiente */
   /* Tappa 2: aggiungi qui i campi che servono alla memoizzazione. */
   Stream *result;
+  /* Tappa 4: aggiungi qui il contatore dei riferimenti e quello che serve per
+   * rilasciare l'ambiente. */
 };
 
 /* Lo stream vuoto è il puntatore NULL. */
@@ -97,5 +103,55 @@ Stream *stream_filter(Pred pred, void *ctx, Stream *s);
 Stream *add_streams(Stream *a, Stream *b);
 Stream *mul_streams(Stream *a, Stream *b);
 Stream *scale_stream(Stream *s, Value factor);
+
+/* -------------------------------------------------------------------------
+ * Tappa 4 — chi possiede le celle
+ *
+ * Ogni cella ha un contatore di riferimenti: nasce a 1 (il riferimento di chi
+ * l'ha creata) e muore quando arriva a 0. La convenzione, scritta qui perché
+ * ogni funzione la rispetti:
+ *
+ * - Una funzione che restituisce uno Stream* restituisce un riferimento NUOVO:
+ *   appartiene a chi chiama, che prima o poi lo rilascia con stream_release.
+ *   Unica eccezione: stream_tail.
+ * - stream_tail restituisce un riferimento IN PRESTITO: la coda appartiene alla
+ *   cella (è la sua memo) e resta valida finché la cella è viva. Per tenerla
+ *   più a lungo: stream_retain.
+ * - stream_map, stream_map2, stream_filter, add_streams, mul_streams e
+ *   scale_stream PRENDONO POSSESSO degli stream che ricevono: chi chiama non
+ *   deve più rilasciarli. Per passare uno stream che vuoi continuare a usare,
+ *   fai prima stream_retain.
+ * - stream_head, stream_ref e take PRENDONO IN PRESTITO lo stream: non cambiano
+ *   i riferimenti.
+ * - Una TailFn restituisce un riferimento NUOVO: la cella lo tiene come coda
+ *   calcolata e lo rilascia quando muore.
+ * - cons_stream prende in prestito env (la cella non lo rilascia mai: per
+ *   esempio &ones, che appartiene a chi l'ha dichiarata); cons_stream_owning ne
+ *   prende possesso.
+ * ------------------------------------------------------------------------- */
+
+/* Come cons_stream, ma la cella possiede env: chiama release_env(env) una volta
+ * sola, appena env non serve più. Cioè subito dopo aver calcolato la coda,
+ * oppure quando la cella muore senza che la coda sia mai stata calcolata. */
+Stream *cons_stream_owning(Value head, TailFn tail_fn, void *env,
+                           EnvRelease release_env);
+
+/* Un riferimento in più a s, che può essere lo stream vuoto. Restituisce s,
+ * così si può scrivere f(stream_retain(s)). */
+Stream *stream_retain(Stream *s);
+
+/* Un riferimento in meno a s, che può essere lo stream vuoto. Una cella che
+ * resta senza riferimenti muore: rilascia la sua coda calcolata, oppure il suo
+ * ambiente se la coda non è mai stata calcolata. Stack costante anche su una
+ * catena di un milione di celle. */
+void stream_release(Stream *s);
+
+/* Prende possesso di s e restituisce un riferimento nuovo alla sua coda: per
+ * percorrere uno stream senza tenerne la testa, s = stream_advance(s). */
+Stream *stream_advance(Stream *s);
+
+/* Quante celle sono vive in questo momento (create e non ancora liberate). I
+ * test lo usano per contare. */
+size_t stream_live_cells(void);
 
 #endif

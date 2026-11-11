@@ -3,7 +3,7 @@
     "id": "sicp-streams",
     "title": "Stream (SICP 3.5) in TypeScript",
     "summary": "Il capitolo 3.5 di SICP implementato a tappe con test: coda ritardata e valutazione eager, memoizzazione e memoria, map/filter pigri, closure, stream infiniti definiti implicitamente (integers, fibs, primes), poi serie, ritardo esplicito e segnali come ponte verso il player audio in C; infine i generatori JS a confronto (pigri ma senza memoria) e i ponti stream ↔ generatore; per chiudere l'animazione del picture language (iterate, cycle, play: lo stream dice cosa, l'orologio dice quando); poi gli stessi stream in C (sicp/streams-c), dove la closure si scrive a mano e la memoria diventa esplicita.",
-    "period": "2026-10-03/2026-11-07",
+    "period": "2026-10-03/2026-11-11",
     "turns": []
   },
   "concepts": [
@@ -270,6 +270,30 @@
         "memoria-c/dangling-pointer-stack"
       ],
       "difficulty": 3
+    },
+    {
+      "id": "sicp-streams/c-map-filter-contesto",
+      "title": "Stream in C: map, filter e il contesto",
+      "summary": "Tappa 3 in C: MapFn/MapFn2/Pred ricevono un void *ctx preso in prestito (deve vivere quanto lo stream: scale_stream copia factor sull'heap). Nell'ambiente va s, non stream_tail(s) (coda in più e definizioni implicite rientranti). stream_filter come ciclo. fibs senza memo è esponenziale; con la memo, result in avanti e ambienti all'indietro formano cicli che il refcount non libera.",
+      "turns": [],
+      "projects": [
+        "sicp-streams"
+      ],
+      "code_refs": [
+        "sicp/streams-c/stream.c",
+        "sicp/streams-c/test/test_03_operazioni.c"
+      ],
+      "related": [
+        "sicp-streams/map-filter",
+        "sicp-streams/closure-variabile",
+        "sicp-streams/infiniti-impliciti",
+        "sicp-streams/c-closure-a-mano",
+        "sicp-streams/c-memo-nella-cella",
+        "sicp-streams/animazione",
+        "memoria-c/refcount-retain-release",
+        "memoria-c/owner-vs-osservatore"
+      ],
+      "difficulty": 3
     }
   ],
   "projects": [
@@ -278,9 +302,9 @@
       "title": "SICP 3.5 Streams in TypeScript (percorso a tappe)",
       "path": "sicp/streams/src/stream.ts, sicp/streams/src/generators.ts, sicp/streams/src/animation.ts, sicp/streams/test/, sicp/language-picture/animation.ts, sicp/streams-c/",
       "status": "working",
-      "last_modified": "2026-11-07",
+      "last_modified": "2026-11-11",
       "build": "cd sicp/streams && npm run typecheck (tsc --noEmit) → nessun errore",
-      "run": "cd sicp/streams && npm test → 54/54 (9 tappe); cd sicp/streams-c && make t1 t2 → 6/6 e 4/4 (tappe 1-2 in C)",
+      "run": "cd sicp/streams && npm test → 54/54 (9 tappe); cd sicp/streams-c && make test → 16/16 (tappe 1-3 in C)",
       "works": [
         "tappa 1: cons_stream con coda ritardata, take che non forza oltre il necessario, array_to_stream, integers_from",
         "tappa 2: memo con flag separato, cons_stream memoizzato",
@@ -291,12 +315,13 @@
         "tappa 8: generatori JS (integers_from_gen, take_gen, map_gen, filter_gen come cicli), ponti stream_to_gen/gen_to_stream, sieve_gen",
         "tappa 9 (src/animation.ts): iterate (f dentro la coda, un passo per livello), cycle circolare con k celle, play con requestAnimationFrame come orologio (indice assoluto dal primo frame, elementi in ritardo saltati senza disegnarli, avanzamento con un ciclo, stop); colla con il browser (sicp/language-picture/animation.ts): livelli di right_split con iterate, andata e ritorno 0…5…1 con take + cycle, play con requestAnimationFrame, verificata nel browser",
         "stream in C, tappa 1 (sicp/streams-c/stream.c): cons_stream/stream_tail con TailFn + ambiente sull'heap, take e stream_ref come cicli (un milione di elementi a stack costante), integers_from, stream_enumerate_interval, array_to_stream (prende in prestito l'array), allocazioni solo quando nasce una cella",
-        "stream in C, tappa 2: memo dentro la cella, tail_fn messo a NULL come flag \"già calcolata\" (anche la coda vuota si memoizza), ones implicito con &ones"
+        "stream in C, tappa 2: memo dentro la cella, tail_fn messo a NULL come flag \"già calcolata\" (anche la coda vuota si memoizza), ones implicito con &ones",
+        "stream in C, tappa 3: stream_map/stream_map2 con contesto void *ctx preso in prestito, stream_filter come ciclo (stack costante), add/mul_streams con stream_map2, scale_stream con il fattore copiato sull'heap, fibs implicito lineare grazie alla memo"
       ],
       "missing": [
-        "stream in C: tappa 3 (map, filter, operazioni con contesto), poi 4-6 da preparare (ownership e refcount, cicli: refcount o arena, ponte verso il player)"
+        "stream in C: tappe 4-6 da preparare (chi possiede le celle: retain/release e celle vive; cicli: refcount o arena; ponte verso il player)"
       ],
-      "next_step": "Stream in C, tappa 3: stream_map, stream_map2, stream_filter, add/mul/scale_stream con un contesto void *ctx (make t3).",
+      "next_step": "Stream in C, tappa 4: chi possiede le celle (retain/release come in toyforth, contatore di celle vive).",
       "concepts": [
         "sicp-streams/thunk-eager",
         "sicp-streams/memo",
@@ -311,7 +336,8 @@
         "sicp-streams/generatori",
         "sicp-streams/animazione",
         "sicp-streams/c-closure-a-mano",
-        "sicp-streams/c-memo-nella-cella"
+        "sicp-streams/c-memo-nella-cella",
+        "sicp-streams/c-map-filter-contesto"
       ]
     }
   ],
@@ -722,6 +748,48 @@
       "concept": "sicp-streams/c-memo-nella-cella",
       "difficulty": 3,
       "a": "Per gli stream normali (`ones`, `integers_from`, `fibs`) niente: nessuna `tail_fn` forza la coda della propria cella (in `fibs` la coda della seconda cella forza quella della prima, già calcolata). Con una coda rientrante, flag dopo la chiamata: la chiamata interna trova ancora `tail_fn` impostato e richiama la funzione, ricorsione infinita e crash per stack overflow (`exit=139`). Flag prima: la chiamata interna crede la coda calcolata e restituisce `result`, ancora `NULL`, quindi lo stream finisce in silenzio (`exit=0`, risultato sbagliato). Un crash rumoroso è meglio di un risultato sbagliato silenzioso. La terza via è uno stato \"in calcolo\" che rileva il rientro e si ferma con un messaggio chiaro: è il blackhole di GHC, che in Haskell stampa `<<loop>>`."
+    },
+    {
+      "q": "Perché `scale_stream` non può passare `&factor` a `stream_map`? Perché senza AddressSanitizer potrebbe sembrare funzionare?",
+      "concept": "sicp-streams/c-map-filter-contesto",
+      "difficulty": 1,
+      "a": "`factor` è un parametro di `scale_stream`: vive nel suo frame, che muore quando `scale_stream` restituisce lo stream. Il contesto salvato nell'ambiente della map punterebbe a quel frame, e la coda forzata dopo leggerebbe stack morto: AddressSanitizer con `detect_stack_use_after_return=1` dà `stack-use-after-return` (il test `scaled_ints` aggiunge apposta un frame perché la coda venga forzata dopo il ritorno). Senza ASan, finché nessuna chiamata riusa quello slot il 2.5 è ancora lì e il risultato è giusto per caso, come con `&next`. Soluzione: copiare `factor` sull'heap, un contesto condiviso da tutte le celle della map."
+    },
+    {
+      "q": "Nell'ambiente di `stream_map` va il puntatore `ctx` o il valore a cui punta? Chi decide quanto vive il contesto?",
+      "concept": "sicp-streams/c-map-filter-contesto",
+      "difficulty": 2,
+      "a": "Il puntatore: `stream_map` non può copiare il valore perché dietro un `void *` non conosce né il tipo né la dimensione. Il contesto è preso in prestito, e chi chiama decide e garantisce la sua vita: deve durare quanto lo stream, cioè finché qualcuno può forzarne una coda, non solo quanto la chiamata a `stream_map`. È lo stesso contratto di `array_to_stream` con l'array. Quando a chiamare è `scale_stream`, la responsabilità è sua: per questo copia `factor` sull'heap."
+    },
+    {
+      "q": "In `stream_map`, perché nell'ambiente si mette `s` e non direttamente `stream_tail(s)`?",
+      "concept": "sicp-streams/c-map-filter-contesto",
+      "difficulty": 2,
+      "a": "Con `stream_tail(s)` nel costruttore la sorgente viene forzata un passo avanti per ogni cella mappata, anche se nessuno leggerà quell'elemento: costruire la map forza 1 coda invece di 0, `take(m, 3)` ne forza 3 invece di 2. Con una sorgente cara è lavoro sprecato, con una che aspetta dati (come `read_packet`) è un blocco inutile. Soprattutto rompe le definizioni implicite: con `integers = 1, stream_map(inc, integers)` forzare la coda della prima cella chiama `stream_map`, che forza subito la stessa coda (coda rientrante): ricorsione infinita e stack overflow (`exit=139`). Tutto ciò che riguarda il resto dello stream va dentro la coda."
+    },
+    {
+      "q": "`stream_map2(plus, NULL, integers_from(1), array_to_stream(xs, 3))`: quando forzi la coda della terza cella, quale coda forzata è inutile? Si può evitare?",
+      "concept": "sicp-streams/c-map-filter-contesto",
+      "difficulty": 2,
+      "a": "La coda dell'array va forzata per forza (è l'unico modo di sapere che è finito); quella inutile è la coda di `integers_from`, che crea la cella con il 4 che nessuno leggerà, perché `stream_map_tail2` forza le due code prima di controllare. Separando i passi (forza una coda, controlla, solo se non è vuota forza l'altra) si risparmia la seconda quando la prima è vuota. Ma si protegge un lato solo: senza forzare non si sa quale stream finirà prima, quindi nel caso peggiore una coda di troppo resta; si sceglie di forzare per ultima la sorgente più cara o bloccante."
+    },
+    {
+      "q": "Il test `fibs_implicito` calcola F(78) in un istante. Quanto ci metterebbe senza memo, e perché?",
+      "concept": "sicp-streams/c-map-filter-contesto",
+      "difficulty": 3,
+      "a": "Senza memo ogni `stream_tail` ricrea la cella, e `add_streams(stream_tail(fibs), fibs)` legge due copie della sequenza che si ricalcolano indipendentemente, ognuna delle quali a sua volta ne legge due: è la ricorsione ad albero di `fib(n) = fib(n−1) + fib(n−2)`. Il numero di somme per l'elemento n è dell'ordine di F(n) ≈ φⁿ (φ ≈ 1,618): per F(78) circa 10¹⁶, cioè mesi con un miliardo di somme al secondo; il test va in timeout a 10 secondi. L'esponenziale non viene dal tornare indietro fino alla cella 0 (sarebbe lineare) ma dalla ramificazione in due a ogni livello. Con la memo ogni cella si calcola una volta: lineare."
+    },
+    {
+      "q": "Disegna le celle di `fibs` dopo `take(fibs, 5)`, con le frecce che passano dagli ambienti. Ci sono cicli?",
+      "concept": "sicp-streams/c-map-filter-contesto",
+      "difficulty": 3,
+      "a": "Cinque celle: 0 e 1 con ambiente `&fibs` (la variabile del test), dalla 2 in poi celle di `stream_map2` con `env.a` e `env.b` che puntano alle due precedenti (cella 2: `a` = cella 1, `b` = cella 0, perché `fibs_rest` chiama `add_streams(stream_tail(fibs), fibs)`). Le celle 0–3 hanno la coda calcolata: `tail_fn = NULL` e `result` che punta alla cella successiva; la cella 4 ha la coda da calcolare. Memo in avanti e ambienti all'indietro formano cicli: 3 → 4 con `result` e 4 → 3 con `env.a`, 2 → 3 → 4 → 2 con `env.b`. Nessun ciclo è scritto nel programma: li producono la memo e gli ambienti insieme."
+    },
+    {
+      "q": "Con un refcount, quante celle di `fibs` restano in memoria quando il test butta `fibs`, se gli ambienti non vengono rilasciati dopo il calcolo della coda? E se vengono rilasciati? E `ones`?",
+      "concept": "sicp-streams/c-map-filter-contesto",
+      "difficulty": 3,
+      "a": "Senza rilascio: la cella 0 è tenuta da `env.b` della cella 2, la 1 da `result` della 0 e dagli ambienti delle celle 2 e 3, e così via: restano **tutte** le celle, n dopo n elementi letti. Con il rilascio dell'ambiente al calcolo della coda, le frecce all'indietro restano solo nella frontiera: le celle 0 e 1 scendono a 0 e si liberano, ma la cella 4 (coda non calcolata) tiene la 3 e la 2 con il suo ambiente, e la 2 e la 3 tengono la 4 con `result`: restano 3 celle, un numero costante che non dipende da quanti elementi sono stati letti. `ones` punta a se stessa con `result`: senza riferimenti esterni il refcount resta 1 e la cella non si libera. Il refcount non libera i cicli (tappa 5)."
     }
   ]
 }

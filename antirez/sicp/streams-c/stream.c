@@ -132,32 +132,125 @@ Stream *array_to_stream(const Value *xs, size_t n) {
  * Tappa 3 — map, filter, operazioni
  * ------------------------------------------------------------------------- */
 
+struct EnvMap {
+  MapFn f;
+  void *ctx;
+  Stream *s;
+};
+
+static Stream *stream_map_tail(void *env) {
+  struct EnvMap *e = (struct EnvMap *)env;
+  return stream_map(e->f, e->ctx, stream_tail(e->s));
+}
+
 Stream *stream_map(MapFn f, void *ctx, Stream *s) {
-  (void)f, (void)ctx, (void)s;
-  TODO(3);
+  if (s == THE_EMPTY_STREAM) return THE_EMPTY_STREAM;
+  struct EnvMap *env = xmalloc(sizeof(struct EnvMap));
+  env->f = f;
+  env->ctx = ctx;
+  env->s = s;
+  return cons_stream(f(stream_head(s), ctx), stream_map_tail, env);
+}
+
+struct EnvMap2 {
+  MapFn2 f;
+  void *ctx;
+  Stream *a;
+  Stream *b;
+};
+
+static Stream *stream_map_tail2(void *env) {
+  struct EnvMap2 *e = (struct EnvMap2 *)env;
+  return stream_map2(e->f, e->ctx, stream_tail(e->a), stream_tail(e->b));
 }
 
 Stream *stream_map2(MapFn2 f, void *ctx, Stream *a, Stream *b) {
-  (void)f, (void)ctx, (void)a, (void)b;
-  TODO(3);
+  if (a == THE_EMPTY_STREAM || b == THE_EMPTY_STREAM) return THE_EMPTY_STREAM;
+  struct EnvMap2 *env = xmalloc(sizeof(struct EnvMap2));
+  env->f = f;
+  env->ctx = ctx;
+  env->a = a;
+  env->b = b;
+  return cons_stream(f(stream_head(a), stream_head(b), ctx), stream_map_tail2,
+                     env);
+}
+
+struct EnvFilter {
+  Pred pred;
+  void *ctx;
+  Stream *s;
+};
+
+static Stream *stream_filter_tail(void *env) {
+  struct EnvFilter *e = (struct EnvFilter *)env;
+  return stream_filter(e->pred, e->ctx, stream_tail(e->s));
 }
 
 Stream *stream_filter(Pred pred, void *ctx, Stream *s) {
-  (void)pred, (void)ctx, (void)s;
-  TODO(3);
+  while (!(s == THE_EMPTY_STREAM || pred(stream_head(s), ctx))) {
+    s = stream_tail(s);
+  }
+  if(s == THE_EMPTY_STREAM) return THE_EMPTY_STREAM;
+  struct EnvFilter *env = xmalloc(sizeof(struct EnvFilter));
+  env->pred = pred;
+  env->ctx = ctx;
+  env->s = s;
+  return cons_stream(stream_head(s), stream_filter_tail, env);
+}
+
+static Value add(Value x, Value y, void *ctx) {
+  (void)ctx;
+  return x + y;
 }
 
 Stream *add_streams(Stream *a, Stream *b) {
-  (void)a, (void)b;
-  TODO(3);
+  return stream_map2(add, NULL, a, b);
+}
+
+static Value mul(Value x, Value y, void *ctx) {
+  (void)ctx;
+  return x * y;
 }
 
 Stream *mul_streams(Stream *a, Stream *b) {
-  (void)a, (void)b;
-  TODO(3);
+  return stream_map2(mul, NULL, a, b);
+}
+
+static Value scale(Value x, void *ctx) {
+  return x * *(Value *)ctx;
 }
 
 Stream *scale_stream(Stream *s, Value factor) {
-  (void)s, (void)factor;
-  TODO(3);
+  Value *fact = xmalloc(sizeof(Value));
+  *fact = factor;
+  return stream_map(scale, fact, s);
+}
+
+/* -------------------------------------------------------------------------
+ * Tappa 4 — chi possiede le celle (convenzione in stream.h)
+ * stream_retain e stream_release per ora non fanno niente, così i test delle
+ * tappe 1-3, che già li chiamano, continuano a passare.
+ * ------------------------------------------------------------------------- */
+
+Stream *cons_stream_owning(Value head, TailFn tail_fn, void *env,
+                           EnvRelease release_env) {
+  (void)head, (void)tail_fn, (void)env, (void)release_env;
+  TODO(4);
+}
+
+Stream *stream_retain(Stream *s) {
+  return s; /* TODO(4) */
+}
+
+void stream_release(Stream *s) {
+  (void)s; /* TODO(4) */
+}
+
+Stream *stream_advance(Stream *s) {
+  (void)s;
+  TODO(4);
+}
+
+size_t stream_live_cells(void) {
+  return 0; /* TODO(4) */
 }

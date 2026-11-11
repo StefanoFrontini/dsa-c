@@ -16,7 +16,7 @@ In TypeScript tre cose erano gratis, e in C diventano esplicite:
 
 ```sh
 cd antirez/sicp/streams-c
-make t1          # solo la tappa 1 (t2, t3 per le altre)
+make t1          # solo la tappa 1 (t2, t3, t4 per le altre)
 make test        # tutte le tappe
 make clean
 ```
@@ -27,7 +27,7 @@ make clean
   accessi fuori dai limiti e i puntatori a variabili locali di funzioni già tornate (`stack-use-after-return`).
 - Ogni test gira in un processo figlio (`fork`): un crash (anche l'`abort` di un `TODO`) o un test che dura più
   di 10 secondi fanno fallire solo quel test.
-- **Per ora la memoria non si libera mai.** Le tappe 1–3 allocano e basta: la memoria è il tema della tappa 4.
+- **Nelle tappe 1–3 la memoria non si libera mai**: allocano e basta. Dalla tappa 4 ogni cella ha un proprietario.
 - Segui l'ordine delle tappe; puoi aggiungere funzioni `static` di supporto, ma non cambiare le firme di `stream.h`.
 - I suggerimenti sono chiusi in `<details>`: aprili solo dopo averci provato.
 
@@ -114,16 +114,84 @@ Domande per te:
 
 ---
 
+## Tappa 4 — Chi possiede le celle
+
+Da implementare: `stream_retain`, `stream_release`, `cons_stream_owning`, `stream_advance`, `stream_live_cells`;
+poi far rispettare la convenzione a tutte le funzioni delle tappe 1–3. Test: `make t4` (e `make test`: le tappe 1–3
+devono restare verdi).
+
+Finora nessuno liberava niente. Adesso ogni cella ha un **contatore di riferimenti**, come gli oggetti di toyforth
+(`retain`/`release` in `../../toyforth/toyforth.c:129-137`): nasce a 1, il riferimento di chi l'ha creata, e muore
+quando arriva a 0. La convenzione è scritta in `stream.h`, in testa alla sezione della tappa 4. In breve:
+
+| funzione | gli stream che riceve | lo stream che restituisce |
+|---|---|---|
+| `cons_stream`, `integers_from`, `stream_enumerate_interval`, `array_to_stream` | — | nuovo (di chi chiama) |
+| `stream_map`, `stream_map2`, `stream_filter`, `add_streams`, `mul_streams`, `scale_stream` | **ne prendono possesso** | nuovo |
+| `stream_head`, `stream_ref`, `take` | **in prestito** | — |
+| `stream_tail` | in prestito | **in prestito**: la coda appartiene alla cella |
+| una `TailFn` | il suo ambiente | nuovo: la cella lo tiene come coda calcolata |
+| `stream_advance` | ne prende possesso | nuovo (la coda) |
+
+Due casi diversi per l'ambiente: con `cons_stream` la cella lo prende **in prestito** e non lo rilascia mai (come
+`&ones`, che appartiene alla variabile del test); con `cons_stream_owning` lo **possiede** e chiama la sua funzione
+di rilascio (`EnvRelease`) una volta sola, appena non serve più. Cioè **subito dopo aver calcolato la coda**
+(domanda 1 della tappa 2), oppure quando la cella muore con la coda mai calcolata.
+
+I test delle tappe 1–3 sono stati aggiornati alla convenzione in tre punti, e per ora `stream_retain`/`stream_release`
+negli stub non fanno niente, così quei test continuano a passare:
+- le code spia (`spy_tail`) e `ones_tail` restituiscono `stream_retain(...)`: una `TailFn` restituisce un riferimento
+  nuovo, e quello stream resta anche a chi lo aveva;
+- `fibs_rest` diventa `add_streams(stream_retain(stream_tail(fibs)), stream_retain(fibs))`: `add_streams` prende
+  possesso dei suoi argomenti, ma le due celle restano anche a `fibs`. I due `retain` sono proprio i punti in cui lo
+  stream è condiviso.
+
+<details><summary>Suggerimento</summary>
+
+- Nella `struct Stream` servono il contatore e la funzione di rilascio dell'ambiente (`NULL` se l'ambiente è in
+  prestito). `cons_stream` può diventare `cons_stream_owning(head, tail_fn, env, NULL)`.
+- Quando una cella muore ha **una sola** cosa da rilasciare: la coda calcolata (`result`) se `tail_fn` è `NULL`,
+  altrimenti l'ambiente. Mai tutte e due: l'ambiente se n'è già andato quando la coda è stata calcolata.
+- `stream_release` deve essere un **ciclo**: rilasciare la testa di un milione di celle calcolate fa morire la prima,
+  che rilascia la seconda, che muore e rilascia la terza... Scritta ricorsiva, a `-O0` finisce lo stack (test
+  "rilasciare un milione di celle").
+- `stream_tail` restituisce un prestito, i costruttori prendono possesso: nella coda di `stream_map` serve
+  `stream_map(f, ctx, stream_retain(stream_tail(e->s)))`. Senza `retain`, quando la cella rilascia il suo ambiente
+  la sorgente scende di uno di troppo e AddressSanitizer segnala `heap-use-after-free`.
+- Ogni ambiente che allochi va passato a `cons_stream_owning` con la sua funzione di rilascio: `free` basta per
+  `integers_from` (un `Value`), mentre l'ambiente di `stream_map` deve prima rilasciare lo stream che contiene.
+- `stream_filter` possiede lo stream che riceve: il ciclo che scarta deve rilasciare le celle scartate
+  (`stream_advance`), e se non trova niente rilascia quello che ha. Lo stesso `stream_map2` quando uno dei due è
+  vuoto: l'altro era suo.
+</details>
+
+Domande per te:
+1. Perché `stream_tail` restituisce un prestito e non un riferimento nuovo? Cosa dovrebbe fare chi scrive
+   `stream_ref` o `take` se restituisse un riferimento nuovo?
+2. Nella coda di `stream_map` l'ordine è: calcolare la coda (con il `retain`), salvarla, poi rilasciare l'ambiente.
+   Cosa succederebbe rilasciando l'ambiente **prima** di calcolare la coda?
+3. Il test "consumare senza tenere la testa" percorre un milione di elementi con una cella viva alla volta. Cosa
+   cambia se il test tiene anche la testa in una variabile? E se lo stream fosse `primes`, tenuto da una costante?
+   (Tappa 8: `stream_to_gen(primes)`.)
+4. Il test "il refcount non libera i cicli" verifica che dopo `fibs` restino 3 celle, sia dopo 10 elementi sia dopo
+   70. Perché proprio 3, e perché non crescono? Cosa resterebbe se gli ambienti si rilasciassero solo alla morte
+   della cella?
+5. `scale_stream` alloca `factor` sull'heap e lo passa come contesto. Chi lo libera adesso? I test non lo vedono
+   (contano le celle, non i contesti): come lo sistemeresti? (Suggerimento: il contesto è condiviso da tutte le
+   celle della map.)
+6. Su macOS AddressSanitizer non ha il rilevatore di leak (`detect_leaks is not supported on this platform`): per
+   questo i test contano le celle con `stream_live_cells`. Come verificheresti che anche gli **ambienti** vengano
+   liberati? (Pensa a `leaks --atExit`, che però non vede i processi figli dei test.)
+
+---
+
 ## Le prossime tappe (in preparazione)
 
-Le preparo quando arrivi qui, così le adattiamo a come hai scritto le prime tre.
+Le preparo quando arrivi qui, così le adattiamo a come hai scritto la tappa 4.
 
-4. **Chi possiede le celle.** Finora non si libera niente. Con il refcount di toyforth (`retain`/`release`) ogni
-   cella possiede la sua coda e l'ambiente possiede gli stream da cui legge: consumando `integers_from(0)` senza
-   tenere la testa, la memoria deve restare costante (un contatore di celle vive lo verificherà). Poi la domanda:
-   cosa succede con `ones` e `fibs`, che puntano a se stessi?
-5. **Cicli: refcount o arena?** Le definizioni implicite sono cicli, e il refcount non libera i cicli. Un'arena
-   libera tutto insieme ma niente prima. Quale scegliere, e quando?
+5. **Cicli: refcount o arena?** Le definizioni implicite sono cicli (memo in avanti, ambienti all'indietro), e il
+   refcount non libera i cicli: la tappa 4 lo misura (`fibs` lascia 3 celle, `ones` una). Un'arena libera tutto
+   insieme ma niente prima. Quale scegliere, e quando? E i riferimenti deboli?
 6. **Il ponte verso il player.** Uno stream che tira i dati da una sorgente esterna (come `gen_to_stream`, o come
    `read_packet` che tira byte dal ring buffer), e una pipeline di campioni: `smooth`, `scale_stream` come volume,
    `zero_crossings`. Chi spinge, chi tira, e dove sta il buffer.

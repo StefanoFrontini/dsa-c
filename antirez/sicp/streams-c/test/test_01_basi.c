@@ -2,11 +2,12 @@
 #include "../stream.h"
 #include "test.h"
 
-/* Una coda "spia": conta quante volte viene forzata e restituisce lo stream che le hai dato come env. */
+/* Una coda "spia": conta quante volte viene forzata e restituisce lo stream che le hai dato come env.
+ * (Tappa 4: una TailFn restituisce un riferimento nuovo, da qui lo stream_retain.) */
 static int calls;
 static Stream *spy_tail(void *env) {
   calls++;
-  return (Stream *)env;
+  return stream_retain((Stream *)env);
 }
 
 static void cons_non_forza_la_coda(void) {

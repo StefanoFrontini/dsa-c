@@ -75,10 +75,12 @@ static void filter_a_stack_costante(void) {
            "scarta 999.999 elementi di fila senza finire lo stack");
 }
 
-/* fibs = 0, 1, fibs + coda di fibs: tre celle implicite che si riferiscono alla variabile fibs. */
+/* fibs = 0, 1, fibs + coda di fibs: tre celle implicite che si riferiscono alla variabile fibs.
+ * Tappa 4: add_streams prende possesso dei suoi argomenti, ma le due celle restano anche a fibs:
+ * per questo stream_retain (la coda di stream_tail è in prestito, fibs appartiene alla variabile). */
 static Stream *fibs_rest(void *env) {
   Stream *fibs = *(Stream **)env;
-  return add_streams(stream_tail(fibs), fibs);
+  return add_streams(stream_retain(stream_tail(fibs)), stream_retain(fibs));
 }
 static Stream *fibs_second(void *env) { return cons_stream(1, fibs_rest, env); }
 
