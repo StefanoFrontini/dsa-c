@@ -37,6 +37,8 @@ struct Stream {
   Stream *result;
   /* Tappa 4: aggiungi qui il contatore dei riferimenti e quello che serve per
    * rilasciare l'ambiente. */
+  int refcount;
+  EnvRelease env_rel_fn;
 };
 
 /* Lo stream vuoto è il puntatore NULL. */

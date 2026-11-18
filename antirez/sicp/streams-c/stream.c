@@ -4,6 +4,7 @@
 
 #include "stream.h"
 
+#include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -13,6 +14,8 @@
     abort();                                                                   \
   } while (0)
 
+static size_t live_cells = 0;
+
 static void *xmalloc(size_t size) {
   void *ptr = malloc(size);
   if (ptr == NULL) {
@@ -21,16 +24,25 @@ static void *xmalloc(size_t size) {
   }
   return ptr;
 }
+
+static void *cell_malloc(size_t size) {
+  void *ptr = xmalloc(size);
+  live_cells++;
+  return ptr;
+}
+
 /* -------------------------------------------------------------------------
  * Tappa 1 — una cella con la coda ritardata
  * ------------------------------------------------------------------------- */
 
 Stream *cons_stream(Value head, TailFn tail_fn, void *env) {
-  Stream *s = xmalloc(sizeof(Stream));
+  Stream *s = cell_malloc(sizeof(Stream));
   s->head = head;
   s->tail_fn = tail_fn;
   s->env = env;
   s->result = THE_EMPTY_STREAM;
+  s->refcount = 1;
+  s->env_rel_fn = NULL;
   return s;
 }
 
@@ -47,11 +59,15 @@ Stream *stream_tail(Stream *s) {
     fprintf(stderr, "stream is empty\n");
     abort();
   }
-  if (s->tail_fn == NULL) {
+  if (s->tail_fn == NULL) { // coda calcolata
     return s->result;
   }
   Stream *result = s->tail_fn(s->env);
   s->result = result;
+  if (s->env_rel_fn != NULL) {
+    s->env_rel_fn(s->env);
+    s->env = NULL;
+  }
   s->tail_fn = NULL;
   return result;
 }
@@ -138,9 +154,16 @@ struct EnvMap {
   Stream *s;
 };
 
+static void env_map_rel(void *env) {
+  struct EnvMap *e = (struct EnvMap *)env;
+  // free(e->ctx);
+  stream_release(e->s);
+  free(e);
+}
+
 static Stream *stream_map_tail(void *env) {
   struct EnvMap *e = (struct EnvMap *)env;
-  return stream_map(e->f, e->ctx, stream_tail(e->s));
+  return stream_map(e->f, e->ctx, stream_retain(stream_tail(e->s)));
 }
 
 Stream *stream_map(MapFn f, void *ctx, Stream *s) {
@@ -149,7 +172,8 @@ Stream *stream_map(MapFn f, void *ctx, Stream *s) {
   env->f = f;
   env->ctx = ctx;
   env->s = s;
-  return cons_stream(f(stream_head(s), ctx), stream_map_tail, env);
+  return cons_stream_owning(f(stream_head(s), ctx), stream_map_tail, env,
+                            env_map_rel);
 }
 
 struct EnvMap2 {
@@ -190,7 +214,7 @@ Stream *stream_filter(Pred pred, void *ctx, Stream *s) {
   while (!(s == THE_EMPTY_STREAM || pred(stream_head(s), ctx))) {
     s = stream_tail(s);
   }
-  if(s == THE_EMPTY_STREAM) return THE_EMPTY_STREAM;
+  if (s == THE_EMPTY_STREAM) return THE_EMPTY_STREAM;
   struct EnvFilter *env = xmalloc(sizeof(struct EnvFilter));
   env->pred = pred;
   env->ctx = ctx;
@@ -234,23 +258,66 @@ Stream *scale_stream(Stream *s, Value factor) {
 
 Stream *cons_stream_owning(Value head, TailFn tail_fn, void *env,
                            EnvRelease release_env) {
-  (void)head, (void)tail_fn, (void)env, (void)release_env;
-  TODO(4);
+  Stream *s = cell_malloc(sizeof(Stream));
+  s->head = head;
+  s->tail_fn = tail_fn;
+  s->env = env;
+  s->result = THE_EMPTY_STREAM;
+  s->refcount = 1;
+  s->env_rel_fn = release_env;
+  return s;
 }
 
 Stream *stream_retain(Stream *s) {
-  return s; /* TODO(4) */
+  if (s == THE_EMPTY_STREAM) return s;
+  assert(s->refcount > 0);
+  s->refcount++;
+  return s;
 }
 
+// static void freeCell(Stream *s) {
+//   if (s->tail_fn == NULL) { // coda calcolata
+//     stream_release(s->result);
+//   } else { // coda non calcolata
+//     if (s->env_rel_fn != NULL) s->env_rel_fn(s->env);
+//   }
+//   free(s);
+//   live_cells--;
+// }
+
+// void stream_release(Stream *s) {
+//   if (s == THE_EMPTY_STREAM) return;
+//   assert(s->refcount > 0);
+//   s->refcount--;
+//   if (s->refcount == 0) freeCell(s);
+// }
 void stream_release(Stream *s) {
-  (void)s; /* TODO(4) */
+  while (s != THE_EMPTY_STREAM) {
+    s->refcount--;
+    if (s->refcount > 0) { // cella ancora viva
+      break;
+    }
+    // cella morta
+    if (s->tail_fn != NULL) { // coda non calcolata
+      if (s->env_rel_fn != NULL) s->env_rel_fn(s->env);
+      free(s);
+      live_cells--;
+      break;
+    } else { // coda calcolata
+      Stream *t = s->result;
+      free(s);
+      live_cells--;
+      s = t;
+    }
+  }
 }
 
 Stream *stream_advance(Stream *s) {
-  (void)s;
-  TODO(4);
+  Stream *t = stream_retain(stream_tail(s));
+  stream_release(s);
+  return t;
 }
 
 size_t stream_live_cells(void) {
-  return 0; /* TODO(4) */
+  return live_cells;
 }
