@@ -1,5 +1,5 @@
 {
-"generated": "2026-11-04",
+"generated": "2026-11-22",
 "files": [
 "Gemini-Reference Counting e Ownership in C-20261003-1108.md",
 "bst.c",
@@ -74,6 +74,7 @@
 "sicp/streams-c/test/test_01_basi.c",
 "sicp/streams-c/test/test_02_memo.c",
 "sicp/streams-c/test/test_03_operazioni.c",
+"sicp/streams-c/test/test_04_ownership.c",
 "sicp/streams/README.md",
 "sicp/streams/package.json",
 "sicp/streams/prova.ts",

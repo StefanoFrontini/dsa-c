@@ -294,6 +294,29 @@
         "memoria-c/owner-vs-osservatore"
       ],
       "difficulty": 3
+    },
+    {
+      "id": "sicp-streams/c-chi-possiede",
+      "title": "Stream in C: chi possiede le celle",
+      "summary": "Tappa 4 in C: refcount nella cella ed EnvRelease per l'ambiente. Convenzione: riferimenti nuovi in uscita, stream_tail presta, map/filter prendono possesso. L'ambiente si rilascia in stream_tail dopo il calcolo; stream_release è un ciclo; stream_advance per consumare senza tenere la testa; retain nel tail (un retain dimenticato fa crash, un release dimenticato fa leak). Il ctx condiviso di scale_stream: copiare i dati piccoli. leaks --atExit al posto di LSan. Il refcount non libera i cicli: fibs lascia 3 celle, ones 1.",
+      "turns": [],
+      "projects": [
+        "sicp-streams"
+      ],
+      "code_refs": [
+        "sicp/streams-c/stream.c",
+        "sicp/streams-c/stream.h",
+        "sicp/streams-c/test/test_04_ownership.c"
+      ],
+      "related": [
+        "sicp-streams/c-memo-nella-cella",
+        "sicp-streams/c-map-filter-contesto",
+        "sicp-streams/memo",
+        "sicp-streams/generatori",
+        "memoria-c/refcount-retain-release",
+        "memoria-c/owner-vs-osservatore"
+      ],
+      "difficulty": 3
     }
   ],
   "projects": [
@@ -302,9 +325,9 @@
       "title": "SICP 3.5 Streams in TypeScript (percorso a tappe)",
       "path": "sicp/streams/src/stream.ts, sicp/streams/src/generators.ts, sicp/streams/src/animation.ts, sicp/streams/test/, sicp/language-picture/animation.ts, sicp/streams-c/",
       "status": "working",
-      "last_modified": "2026-11-11",
+      "last_modified": "2026-11-22",
       "build": "cd sicp/streams && npm run typecheck (tsc --noEmit) → nessun errore",
-      "run": "cd sicp/streams && npm test → 54/54 (9 tappe); cd sicp/streams-c && make test → 16/16 (tappe 1-3 in C)",
+      "run": "cd sicp/streams && npm test → 54/54 (9 tappe); cd sicp/streams-c && make test → 25/25 (tappe 1-4 in C)",
       "works": [
         "tappa 1: cons_stream con coda ritardata, take che non forza oltre il necessario, array_to_stream, integers_from",
         "tappa 2: memo con flag separato, cons_stream memoizzato",
@@ -316,12 +339,13 @@
         "tappa 9 (src/animation.ts): iterate (f dentro la coda, un passo per livello), cycle circolare con k celle, play con requestAnimationFrame come orologio (indice assoluto dal primo frame, elementi in ritardo saltati senza disegnarli, avanzamento con un ciclo, stop); colla con il browser (sicp/language-picture/animation.ts): livelli di right_split con iterate, andata e ritorno 0…5…1 con take + cycle, play con requestAnimationFrame, verificata nel browser",
         "stream in C, tappa 1 (sicp/streams-c/stream.c): cons_stream/stream_tail con TailFn + ambiente sull'heap, take e stream_ref come cicli (un milione di elementi a stack costante), integers_from, stream_enumerate_interval, array_to_stream (prende in prestito l'array), allocazioni solo quando nasce una cella",
         "stream in C, tappa 2: memo dentro la cella, tail_fn messo a NULL come flag \"già calcolata\" (anche la coda vuota si memoizza), ones implicito con &ones",
-        "stream in C, tappa 3: stream_map/stream_map2 con contesto void *ctx preso in prestito, stream_filter come ciclo (stack costante), add/mul_streams con stream_map2, scale_stream con il fattore copiato sull'heap, fibs implicito lineare grazie alla memo"
+        "stream in C, tappa 3: stream_map/stream_map2 con contesto void *ctx preso in prestito, stream_filter come ciclo (stack costante), add/mul_streams con stream_map2, scale_stream con il fattore copiato sull'heap, fibs implicito lineare grazie alla memo",
+        "stream in C, tappa 4: refcount ed EnvRelease, stream_release iterativo, stream_advance, map/map2/filter/scale_stream che possiedono la sorgente, costruttori con cons_stream_owning(..., free); 0 leak con leaks --atExit"
       ],
       "missing": [
-        "stream in C: tappe 4-6 da preparare (chi possiede le celle: retain/release e celle vive; cicli: refcount o arena; ponte verso il player)"
+        "stream in C: tappe 5-6 da preparare (cicli: refcount o arena; ponte verso il player)"
       ],
-      "next_step": "Stream in C, tappa 4: chi possiede le celle (retain/release come in toyforth, contatore di celle vive).",
+      "next_step": "Stream in C, tappa 5: i cicli (fibs lascia 3 celle, ones 1): refcount, arena o riferimenti deboli?",
       "concepts": [
         "sicp-streams/thunk-eager",
         "sicp-streams/memo",
@@ -337,7 +361,8 @@
         "sicp-streams/animazione",
         "sicp-streams/c-closure-a-mano",
         "sicp-streams/c-memo-nella-cella",
-        "sicp-streams/c-map-filter-contesto"
+        "sicp-streams/c-map-filter-contesto",
+        "sicp-streams/c-chi-possiede"
       ]
     }
   ],
@@ -789,7 +814,85 @@
       "q": "Con un refcount, quante celle di `fibs` restano in memoria quando il test butta `fibs`, se gli ambienti non vengono rilasciati dopo il calcolo della coda? E se vengono rilasciati? E `ones`?",
       "concept": "sicp-streams/c-map-filter-contesto",
       "difficulty": 3,
-      "a": "Senza rilascio: la cella 0 è tenuta da `env.b` della cella 2, la 1 da `result` della 0 e dagli ambienti delle celle 2 e 3, e così via: restano **tutte** le celle, n dopo n elementi letti. Con il rilascio dell'ambiente al calcolo della coda, le frecce all'indietro restano solo nella frontiera: le celle 0 e 1 scendono a 0 e si liberano, ma la cella 4 (coda non calcolata) tiene la 3 e la 2 con il suo ambiente, e la 2 e la 3 tengono la 4 con `result`: restano 3 celle, un numero costante che non dipende da quanti elementi sono stati letti. `ones` punta a se stessa con `result`: senza riferimenti esterni il refcount resta 1 e la cella non si libera. Il refcount non libera i cicli (tappa 5)."
+      "a": "Senza rilascio: la cella 0 è tenuta da `env.b` della cella 2, la 1 da `result` della 0 e dagli ambienti delle celle 2 e 3, e così via: restano **tutte** le celle, n dopo n elementi letti. Con il rilascio dell'ambiente al calcolo della coda, le frecce all'indietro restano solo nella frontiera: le celle 0 e 1 scendono a 0 e si liberano, ma la cella 4 (coda non calcolata) tiene la 3 e la 2 con il suo ambiente, la 2 tiene la 3 e la 3 tiene la 4 con `result`: restano 3 celle, un numero costante che non dipende da quanti elementi sono stati letti. `ones` punta a se stessa con `result`: senza riferimenti esterni il refcount resta 1 e la cella non si libera. Il refcount non libera i cicli (tappa 5)."
+    },
+    {
+      "q": "Perché `stream_live_cells` non prende uno stream come argomento? Dove si incrementa e dove si decrementa il contatore?",
+      "concept": "sicp-streams/c-chi-possiede",
+      "difficulty": 3,
+      "a": "Deve contare **tutte** le celle allocate e non liberate, anche quelle che nessuno raggiunge più: sono proprio i leak (il ciclo di `fibs` dopo il rilascio). Una funzione che percorre uno stream vedrebbe solo le celle raggiungibili, e su uno stream infinito dovrebbe fermarsi alla prima coda non calcolata (forzarla cambierebbe ciò che misura). Quindi una variabile `static` di file, letta da `stream_live_cells()`, come `used_memory` in Redis. Si incrementa in un punto solo, la funzione che alloca la cella (`cell_malloc`, usata da `cons_stream` e `cons_stream_owning`), e si decrementa accanto al `free` della cella. Non è thread-safe: servirebbe un atomico."
+    },
+    {
+      "q": "Perché `stream_tail` restituisce un riferimento in prestito e non uno nuovo?",
+      "concept": "sicp-streams/c-chi-possiede",
+      "difficulty": 3,
+      "a": "La coda ha già un proprietario, la memo della cella, che la tiene finché la cella è viva: prestarla non costa niente. Con un riferimento nuovo, `stream_ref` e `take` dovrebbero fare un `stream_release` a ogni passo (e un retain/release per ogni elemento è lavoro inutile), e ogni espressione come `stream_head(stream_tail(s))` sarebbe un leak, perché il riferimento temporaneo non verrebbe mai rilasciato. Chi vuole tenere la coda più a lungo della cella fa `stream_retain`."
+    },
+    {
+      "q": "In `stream_tail`, in quale punto si rilascia l'ambiente? Perché non prima di `tail_fn(env)` e non nel ramo della memo? Cosa impedisce un secondo rilascio quando la cella muore?",
+      "concept": "sicp-streams/c-chi-possiede",
+      "difficulty": 3,
+      "a": "Nel ramo che calcola, subito **dopo** `tail_fn(env)` (poi `env = NULL`). Prima, la coda leggerebbe un ambiente già liberato (`heap-use-after-free`). Nel ramo della memo il rilascio girerebbe a ogni lettura successiva: la prima volta non rilascerebbe niente, la seconda rilascerebbe, la terza rilascerebbe memoria già liberata. Quando la cella muore, `stream_release` rilascia l'ambiente solo se `tail_fn != NULL`, cioè se la coda non è mai stata calcolata: la stessa guardia della memo. `tail_fn` non si libera mai: il codice sta nel segmento di testo, e `free` vale solo per ciò che ha restituito `malloc`."
+    },
+    {
+      "q": "Perché un ambiente ha bisogno di una funzione `EnvRelease` e non basta `free(env)`? Quando la funzione giusta è proprio `free`?",
+      "concept": "sicp-streams/c-chi-possiede",
+      "difficulty": 3,
+      "a": "Un ambiente può contenere riferimenti a stream: quello di una cella di `fibs` (map2) tiene le due celle precedenti. Con solo `free` i loro +1 restano e quelle celle non muoiono più (fibs lasciava 11 celle dopo 10 elementi, 71 dopo 70). Solo chi ha creato l'ambiente ne conosce la forma, quindi la cella si porta dietro la funzione che sa rilasciarlo: prima rilascia gli stream che contiene, poi libera la struct (dopo il `free` non si può più leggere `env->a`). Per un ambiente senza stream dentro (`integers_from`, `stream_enumerate_interval`, `array_to_stream`) la funzione giusta è `free`, che ha già la firma `void (*)(void *)`."
+    },
+    {
+      "q": "Perché `stream_release` deve essere un ciclo? Quali sono i casi a ogni giro?",
+      "concept": "sicp-streams/c-chi-possiede",
+      "difficulty": 3,
+      "a": "La versione ricorsiva (la cella muore e rilascia la sua coda) apre un frame per cella: su una catena di un milione di celle fa crash. A ogni giro: stream vuoto → fine; dopo il decremento la cella è ancora viva → fine; morta con la coda non calcolata → rilascia l'ambiente, `free`, fine; morta con la coda calcolata → salva `result` prima del `free`, libera, e continua dalla coda. Un solo caso continua, quindi basta un ciclo. Non si chiama mai `stream_tail` per avanzare: su una cella non calcolata si metterebbe a calcolare. La ricorsione che resta passa da `EnvRelease` (l'ambiente di una map rilascia la sorgente) ed è profonda quanto la pila di trasformazioni annidate, non quanto lo stream."
+    },
+    {
+      "q": "In `stream_advance`, perché prima il retain della coda e poi il release di `s`? Perché `stream_tail` e non `s->result`? Se `s` e la coda hanno refcount 1, quanto vale la coda alla fine, e chi la possiede? E se `s` avesse refcount 2?",
+      "concept": "sicp-streams/c-chi-possiede",
+      "difficulty": 3,
+      "a": "Nell'ordine opposto il release di `s` (che muore) scende a cascata sulla coda e la libera prima che venga restituita. `s->result` di una coda mai forzata è `NULL`, cioè lo stream finito: troncamento silenzioso. Conti: la coda passa da 1 (memo di `s`) a 2 col retain, e torna a 1 quando `s` muore e la rilascia; il numero è uguale, ma ora quel riferimento appartiene a chi ha chiamato `stream_advance`. Se `s` aveva refcount 2, `s` sopravvive e la coda resta a 2: la memo di `s` e chi chiama. Chi teneva la testa possiede `s`, non la coda: la raggiunge solo tramite `s`."
+    },
+    {
+      "q": "A cosa serve `stream_advance` rispetto a `stream_tail`? Cosa succede con `s = stream_tail(s)` in un ciclo su uno stream che possiedi?",
+      "concept": "sicp-streams/c-chi-possiede",
+      "difficulty": 3,
+      "a": "`stream_tail` serve a guardare (prestito, la cella da cui parti resta tua e viva); `stream_advance` a consumare: cedi la cella corrente e ricevi la successiva, quindi `s = stream_advance(s)` mantiene l'invariante \"possiedo esattamente un riferimento\" e le celle già lette muoiono (un milione di elementi con al massimo una cella viva). `s = stream_tail(s)` su uno stream posseduto sovrascrive l'unico puntatore alla testa senza rilasciarlo: la testa resta a refcount 1, irraggiungibile, e tiene in vita tutta la catena. Se uno stream non è tuo (dentro `take`, `stream_ref`) si usa solo `stream_tail`."
+    },
+    {
+      "q": "Perché nella coda di `stream_map` serve `stream_retain(stream_tail(e->s))`? Cosa succede senza?",
+      "concept": "sicp-streams/c-chi-possiede",
+      "difficulty": 3,
+      "a": "`stream_tail` presta la coda (la possiede la memo della sorgente) e la nuova cella della map ne prende possesso. Quando la coda della map è calcolata, `stream_tail` rilascia l'ambiente vecchio e con lui la sorgente: se la sorgente aveva refcount 1 muore e rilascia la sua coda. Senza retain quella coda scende a 0 e viene liberata mentre la nuova cella ha ancora il suo indirizzo: al prossimo `stream_head` ASan segnala `heap-use-after-free` (successo davvero in `scale_stream`, che passava `e->s`, cioè la stessa cella, senza retain). Un retain dimenticato fa crash, un release dimenticato fa leak."
+    },
+    {
+      "q": "`scale_stream` passava a `stream_map` un `factor` copiato sull'heap. Chi deve liberarlo? Perché non chi chiama `take`, e perché non `env_map_rel`?",
+      "concept": "sicp-streams/c-chi-possiede",
+      "difficulty": 3,
+      "a": "Chi chiama `take` non ha mai visto quel puntatore, e lo stream può essere letto ancora dopo il `take`: le celle della map nascono a ogni coda forzata e ognuna usa lo stesso ctx, quindi la sua vita è quella delle celle, non di una chiamata. `env_map_rel` violerebbe la regola \"ctx in prestito\" (i test passano `&factor` dallo stack) e verrebbe chiamata una volta per cella, tutte con lo stesso ctx: `free` doppio. Il ctx è condiviso, quindi nessuna cella da sola può liberarlo. Strade: un refcount anche sul contesto, oppure togliere la condivisione. Per un `double` la seconda: `scale_stream` costruisce le sue celle con `cons_stream_owning` e un ambiente `{ fact, s }` di 16 byte (meno dei 24 di `EnvMap`, e senza il `malloc` separato). Dati piccoli si copiano; dati grandi (una tabella da 1 MB) si condividono, e chi condivide conta."
+    },
+    {
+      "q": "Su macOS ASan non rileva i leak e i test contano solo le celle. Come verifichi che anche gli ambienti vengano liberati? Perché 0 leak su un programma non basta?",
+      "concept": "sicp-streams/c-chi-possiede",
+      "difficulty": 3,
+      "a": "`leaks --atExit -- ./prog` su un programma a parte compilato **senza** `-fsanitize` (non va d'accordo con ASan, e non vede i processi figli dei test). Lo stack del report indica dove è nato il blocco perso: così si sono trovati il `factor` di `scale_stream` e gli ambienti dei costruttori creati con `cons_stream` (che non li rilascia mai). Ma `leaks` è un'analisi dinamica: vede solo i percorsi eseguiti. Un programma che usa solo `integers_from` dà 0 anche se `stream_enumerate_interval` perde un ambiente per cella; serve un programma che usi davvero ogni costruttore, a metà e fino in fondo, e con gli stream vuoti."
+    },
+    {
+      "q": "Dopo `stream_ref(primes, 100000)`, con `primes` globale, quante celle restano vive? Cambia qualcosa consumando con `stream_advance`?",
+      "concept": "sicp-streams/c-chi-possiede",
+      "difficulty": 3,
+      "a": "Tutte quelle lette, 100.001, più le celle della sorgente tenute dai filtri: la globale tiene la testa e la memo tiene tutta la catena. `stream_advance` su una copia (`stream_retain(primes)`) non cambia niente: la testa resta tenuta dalla globale, e alla fine c'è solo un riferimento in più sull'ultima cella. La memoria resta costante solo se il riferimento che avanzi è l'unico: niente globale, lo stream si crea e si consuma (in TypeScript `stream_to_gen`, tappa 8)."
+    },
+    {
+      "q": "Dopo `stream_ref(fibs, 10)` e `stream_release(fibs)` restano 3 celle. Quali, e chi le tiene in vita? Perché sono 3 anche dopo 70 elementi? E `ones`?",
+      "concept": "sicp-streams/c-chi-possiede",
+      "difficulty": 3,
+      "a": "Le celle 8, 9 e 10. La 10 ha la coda non calcolata e il suo ambiente (map2) tiene la 9 e la 8; la memo della 8 tiene la 9, la memo della 9 tiene la 10. Si tengono a vicenda (memo in avanti, ambiente all'indietro) e nessun riferimento esterno le raggiunge: il refcount non scende mai a 0, perché il refcount non libera i cicli. Le celle 0–7 muoiono perché ogni cella rilascia il suo ambiente quando calcola la coda: le frecce all'indietro esistono solo nella frontiera, quindi il leak è costante, 3 dopo 10 come dopo 70 (senza quel rilascio restavano tutte). `ones` ha la memo che punta a se stessa: dopo il rilascio il refcount resta 1 e la cella non muore."
+    },
+    {
+      "q": "Ora che i costruttori usano `cons_stream_owning`, quando ha ancora senso `cons_stream`?",
+      "concept": "sicp-streams/c-chi-possiede",
+      "difficulty": 3,
+      "a": "Quando l'ambiente non appartiene alla cella e quindi non va rilasciato: `NULL`, una variabile globale o statica, oppure una variabile di chi chiama che vive più dello stream, come `&fibs` e `&ones` nei test (un `free` lì sarebbe un errore). \"Senza ambiente\" è solo un caso: il punto è chi possiede l'ambiente, non se c'è."
     }
   ]
 }

@@ -90,6 +90,11 @@ size_t take(Stream *s, size_t n, Value *out) {
   }
   return i;
 }
+
+struct EnvIntFrom {
+  Value next;
+};
+
 static Stream *integers_tail(void *env) {
   Value *v = (Value *)env;
   return integers_from(*v);
@@ -98,7 +103,7 @@ static Stream *integers_tail(void *env) {
 Stream *integers_from(Value n) {
   Value *next = xmalloc(sizeof(Value));
   *next = n + 1;
-  return cons_stream(n, integers_tail, next);
+  return cons_stream_owning(n, integers_tail, next, free);
 }
 
 struct Env {
@@ -116,7 +121,7 @@ Stream *stream_enumerate_interval(Value low, Value high) {
   struct Env *env = xmalloc(sizeof(struct Env));
   env->low = low + 1;
   env->high = high;
-  return cons_stream(low, enum_tail, env);
+  return cons_stream_owning(low, enum_tail, env, free);
 }
 
 struct EnvArr {
@@ -136,7 +141,7 @@ static Stream *iter(const Value *xs, const Value *end) {
   Value v = xs[0];
   e->next = xs + 1;
   e->end = end;
-  return cons_stream(v, array_tail, e);
+  return cons_stream_owning(v, array_tail, e, free);
 }
 
 Stream *array_to_stream(const Value *xs, size_t n) {
@@ -156,7 +161,6 @@ struct EnvMap {
 
 static void env_map_rel(void *env) {
   struct EnvMap *e = (struct EnvMap *)env;
-  // free(e->ctx);
   stream_release(e->s);
   free(e);
 }
@@ -183,20 +187,32 @@ struct EnvMap2 {
   Stream *b;
 };
 
+static void env_map2_rel(void *env) {
+  struct EnvMap2 *e = (struct EnvMap2 *)env;
+  stream_release(e->a);
+  stream_release(e->b);
+  free(e);
+}
+
 static Stream *stream_map_tail2(void *env) {
   struct EnvMap2 *e = (struct EnvMap2 *)env;
-  return stream_map2(e->f, e->ctx, stream_tail(e->a), stream_tail(e->b));
+  return stream_map2(e->f, e->ctx, stream_retain(stream_tail(e->a)),
+                     stream_retain(stream_tail(e->b)));
 }
 
 Stream *stream_map2(MapFn2 f, void *ctx, Stream *a, Stream *b) {
-  if (a == THE_EMPTY_STREAM || b == THE_EMPTY_STREAM) return THE_EMPTY_STREAM;
+  if (a == THE_EMPTY_STREAM || b == THE_EMPTY_STREAM) {
+    stream_release(a);
+    stream_release(b);
+    return THE_EMPTY_STREAM;
+  }
   struct EnvMap2 *env = xmalloc(sizeof(struct EnvMap2));
   env->f = f;
   env->ctx = ctx;
   env->a = a;
   env->b = b;
-  return cons_stream(f(stream_head(a), stream_head(b), ctx), stream_map_tail2,
-                     env);
+  return cons_stream_owning(f(stream_head(a), stream_head(b), ctx),
+                            stream_map_tail2, env, env_map2_rel);
 }
 
 struct EnvFilter {
@@ -205,21 +221,29 @@ struct EnvFilter {
   Stream *s;
 };
 
+static void env_fil_rel(void *env) {
+  struct EnvFilter *e = (struct EnvFilter *)env;
+  stream_release(e->s);
+  free(e);
+}
+
 static Stream *stream_filter_tail(void *env) {
   struct EnvFilter *e = (struct EnvFilter *)env;
-  return stream_filter(e->pred, e->ctx, stream_tail(e->s));
+  return stream_filter(e->pred, e->ctx, stream_retain(stream_tail(e->s)));
 }
 
 Stream *stream_filter(Pred pred, void *ctx, Stream *s) {
   while (!(s == THE_EMPTY_STREAM || pred(stream_head(s), ctx))) {
-    s = stream_tail(s);
+    s = stream_advance(s);
   }
   if (s == THE_EMPTY_STREAM) return THE_EMPTY_STREAM;
+
   struct EnvFilter *env = xmalloc(sizeof(struct EnvFilter));
   env->pred = pred;
   env->ctx = ctx;
   env->s = s;
-  return cons_stream(stream_head(s), stream_filter_tail, env);
+  return cons_stream_owning(stream_head(s), stream_filter_tail, env,
+                            env_fil_rel);
 }
 
 static Value add(Value x, Value y, void *ctx) {
@@ -240,15 +264,38 @@ Stream *mul_streams(Stream *a, Stream *b) {
   return stream_map2(mul, NULL, a, b);
 }
 
-static Value scale(Value x, void *ctx) {
-  return x * *(Value *)ctx;
+struct EnvScale {
+  Value fact;
+  Stream *s;
+};
+
+// static Value scale(Value x, void *ctx) {
+//   struct EnvScale* e = (struct EnvScale *)ctx;
+//   return x * e->fact;
+// }
+
+
+static void env_scale_rel(void *env) {
+  struct EnvScale *e = (struct EnvScale *)env;
+  stream_release(e->s);
+  free(e);
 }
 
-Stream *scale_stream(Stream *s, Value factor) {
-  Value *fact = xmalloc(sizeof(Value));
-  *fact = factor;
-  return stream_map(scale, fact, s);
+static Stream *stream_scale_tail(void *env) {
+  struct EnvScale *e = (struct EnvScale *)env;
+  return scale_stream(stream_retain(stream_tail(e->s)), e->fact);
 }
+
+
+Stream *scale_stream(Stream *s, Value factor) {
+  if (s == THE_EMPTY_STREAM) return THE_EMPTY_STREAM;
+  struct EnvScale *env = xmalloc(sizeof(struct EnvScale));
+  env->fact = factor;
+  env->s = s;
+  return cons_stream_owning(stream_head(s) * factor, stream_scale_tail, env, env_scale_rel);
+
+}
+
 
 /* -------------------------------------------------------------------------
  * Tappa 4 — chi possiede le celle (convenzione in stream.h)
