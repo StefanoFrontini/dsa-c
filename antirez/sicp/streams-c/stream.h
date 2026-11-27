@@ -14,6 +14,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include "arena.h" /* tappa 5 */
+
 /* Il tipo degli elementi: double basta per gli interi esatti fino a 2^53 e per
  * i campioni audio. */
 typedef double Value;
@@ -39,6 +41,8 @@ struct Stream {
    * rilasciare l'ambiente. */
   int refcount;
   EnvRelease env_rel_fn;
+  /* Tappa 5: aggiungi qui quello che serve a una cella per sapere se vive in
+   * un'arena, e in quale. */
 };
 
 /* Lo stream vuoto è il puntatore NULL. */
@@ -155,5 +159,30 @@ Stream *stream_advance(Stream *s);
 /* Quante celle sono vive in questo momento (create e non ancora liberate). I
  * test lo usano per contare. */
 size_t stream_live_cells(void);
+
+/* -------------------------------------------------------------------------
+ * Tappa 5 — cicli: refcount o arena
+ *
+ * Il refcount non libera i cicli (fibs lascia 3 celle, ones 1). Un'arena
+ * (arena.h) libera tutto insieme, cicli compresi, ma niente prima. Le due
+ * strade convivono: ogni cella vive in UN regime, deciso quando nasce.
+ *
+ * - Una cella creata mentre un'arena è attiva (stream_set_arena) vive in
+ *   quell'arena, e così il suo ambiente: per l'arena stream_retain e
+ *   stream_release non fanno niente, la sua EnvRelease non viene mai chiamata,
+ *   e non conta in stream_live_cells. Muore con arena_free, insieme a tutte le
+ *   altre celle dell'arena.
+ * - L'arena segue la cella, non il codice: quando stream_tail calcola la coda
+ *   di una cella, le celle e gli ambienti nuovi nascono nell'arena di QUELLA
+ *   cella (o con malloc, se la cella non è in un'arena), qualunque sia l'arena
+ *   attiva in quel momento.
+ * - Precondizione: uno stream non mescola i regimi. Una cella dell'arena non
+ *   tiene celle del refcount, e viceversa (README, domanda 4).
+ * ------------------------------------------------------------------------- */
+
+/* Da qui in poi le celle nuove (e i loro ambienti) nascono nell'arena a; NULL
+ * torna a malloc e refcount. Restituisce l'arena attiva prima, così si può
+ * ripristinare: Arena *prev = stream_set_arena(a); ... stream_set_arena(prev); */
+Arena *stream_set_arena(Arena *a);
 
 #endif

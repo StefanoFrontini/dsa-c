@@ -49,7 +49,7 @@ Non serve leggere tutto il codice per orientarti: è già stato fatto e verifica
 - Stream SICP: `cd antirez/sicp/streams && node --test test/01-basi.test.ts` (Node 24 esegue i `.ts`, niente
   `npm install`); tipi: `npm run typecheck`. Percorso a 9 tappe (8: generatori in `src/generators.ts`; 9: animazione in `src/animation.ts` + `language-picture/animation.ts`, build con `tsc -p tsconfig.anim.json`) in `antirez/sicp/streams/README.md`.
 - Stream in C: `cd antirez/sicp/streams-c && make test` (o `make t1`…): binari in `$TMPDIR/streams-c`, `-O0` + ASan/UBSan,
-  ogni test in un processo figlio. Percorso a tappe (1-4 pronte, 5-6 da preparare; dalla tappa 4 refcount con `stream_retain`/`stream_release`) in `antirez/sicp/streams-c/README.md`.
+  ogni test in un processo figlio. Percorso a tappe (1-5 pronte, 6 da preparare; dalla tappa 4 refcount con `stream_retain`/`stream_release`, dalla 5 un'arena in `arena.c`, compilata con `stream.c`; per provare una copia fuori dal repo usa `make OUT=...`, altrimenti i binari in `$TMPDIR/streams-c` si mescolano) in `antirez/sicp/streams-c/README.md`.
 - Picture language: `tsc -p antirez/sicp/language-picture` → `script.js`, poi un server http statico.
 
 ## Sito di studio (`antirez/study/`)

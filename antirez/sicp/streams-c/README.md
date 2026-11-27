@@ -10,13 +10,13 @@ In TypeScript tre cose erano gratis, e in C diventano esplicite:
 |---|---|
 | la coda è una lambda `() => integers_from(n + 1)` | una **funzione** (`TailFn`) più il suo **ambiente** (`void *env`): i "parametri catturati" messi a mano in una struct sull'heap |
 | la lambda cattura le variabili | catturare una variabile vuol dire passare il suo **indirizzo** (`&ones`); catturarne il valore vuol dire **copiarlo** nell'ambiente |
-| il garbage collector libera le celle | **qualcuno** deve chiamare `free`: chi possiede le celle? (tappa 4) |
+| il garbage collector libera le celle | **qualcuno** deve chiamare `free`: chi possiede le celle? (tappa 4), e i cicli? (tappa 5) |
 
 ## Come si lavora
 
 ```sh
 cd antirez/sicp/streams-c
-make t1          # solo la tappa 1 (t2, t3, t4 per le altre)
+make t1          # solo la tappa 1 (t2, t3, t4, t5 per le altre)
 make test        # tutte le tappe
 make clean
 ```
@@ -185,13 +185,113 @@ Domande per te:
 
 ---
 
-## Le prossime tappe (in preparazione)
+## Tappa 5 — Cicli: refcount o arena
 
-Le preparo quando arrivi qui, così le adattiamo a come hai scritto la tappa 4.
+Da implementare: tutto `arena.c` (la struct la decidi tu), `stream_set_arena`, e i cambiamenti in `stream.c` perché
+ogni cella sappia in quale regime vive. Test: `make t5` (e `make test`: le tappe 1–4 devono restare verdi, perché
+gli stream fuori da un'arena funzionano esattamente come prima).
 
-5. **Cicli: refcount o arena?** Le definizioni implicite sono cicli (memo in avanti, ambienti all'indietro), e il
-   refcount non libera i cicli: la tappa 4 lo misura (`fibs` lascia 3 celle, `ones` una). Un'arena libera tutto
-   insieme ma niente prima. Quale scegliere, e quando? E i riferimenti deboli?
+### Il problema
+
+La tappa 4 l'ha misurato: dopo aver rilasciato `fibs` restano 3 celle, dopo `ones` una. Si tengono a vicenda (la memo
+punta in avanti, l'ambiente all'indietro), nessun riferimento esterno le raggiunge, e nessun contatore arriva a 0. Il
+refcount guarda solo i numeri, non chi è ancora raggiungibile: un ciclo per lui è indistinguibile da una struttura
+in uso.
+
+### Cos'è un'arena
+
+Un allocatore che chiede a `malloc` pochi **blocchi grandi** e li taglia in pezzi uno dopo l'altro:
+
+```
+blocco (4096 byte)
+[ cella | amb | cella | amb | cella | amb |  ......... libero ......... ]
+                                          ^
+                                          used: il prossimo pezzo comincia qui
+```
+
+- `arena_alloc(a, n)`: se nel blocco corrente ci sono ancora `n` byte, restituisce l'indirizzo di `used` e lo sposta
+  avanti di `n` (arrotondato). È un'addizione: per questo si chiama *bump allocator*, "sposta il puntatore". Se non ci
+  stanno, chiede un blocco nuovo a `malloc`.
+- **Non si libera un pezzo alla volta.** Non esiste `arena_free_one`: `arena_free` restituisce tutti i blocchi
+  insieme, e con loro tutto quello che c'era dentro, cicli compresi. Nessuno deve contare niente.
+
+Dove si usa: nei compilatori (l'albero sintattico di un file vive finché si compila quel file: `BumpPtrAllocator` di
+LLVM), nei server (tutto ciò che serve a una richiesta muore con la richiesta: i *pool* di nginx e di Apache), nei
+giochi (un'arena per frame, svuotata a ogni frame), in Zig (`std.heap.ArenaAllocator` nella libreria standard). Da
+TypeScript l'hai già usata senza saperlo: V8 alloca gli oggetti giovani proprio così, spostando un puntatore, e poi li
+libera in blocco. La differenza è che il garbage collector prima **copia fuori** gli oggetti ancora vivi; un'arena
+no, libera tutto. Attenzione al nome: in `malloc` di glibc e in jemalloc "arena" vuol dire un'altra cosa (una parte
+dell'heap riservata a un gruppo di thread).
+
+### Refcount contro arena
+
+| | refcount (tappa 4) | arena |
+|---|---|---|
+| allocare | una `malloc` per cella | quasi sempre un'addizione |
+| liberare | ogni cella appena non serve più | tutto insieme, solo alla fine |
+| memoria mentre consumi | costante (una cella viva con `stream_advance`) | cresce con tutto quello che hai letto |
+| cicli | restano (`fibs` 3 celle, `ones` 1) | nessun problema |
+| costo di un riferimento | un `retain`/`release` (scritture in memoria; atomiche se ci sono thread) | niente |
+| errore tipico | retain dimenticato → crash; release dimenticato → leak | un puntatore che sopravvive all'arena → pendente dopo `arena_free` |
+| AddressSanitizer | ogni cella è un blocco suo: vede gli sconfinamenti | un pezzo confina col successivo nello stesso blocco: non li vede |
+| risorse esterne (file, socket) | la `EnvRelease` le chiude | nessuno le chiude: l'arena non chiama niente |
+| va bene per | vita indefinita, consumo senza fine | un lavoro con una fine chiara: un calcolo, una richiesta, un frame |
+
+### Come convivono qui
+
+La convenzione è in `stream.h`, nella sezione della tappa 5. In breve:
+- `stream_set_arena(a)` rende attiva un'arena: le celle create da lì in poi, e i loro ambienti, nascono in `a`.
+  `stream_set_arena(NULL)` torna a `malloc` e refcount. Restituisce l'arena di prima, così si ripristina.
+- Per una cella dell'arena `stream_retain`, `stream_release` e la sua `EnvRelease` non fanno niente, e
+  `stream_live_cells` non la conta: muore con `arena_free`.
+- **L'arena segue la cella, non il codice.** Le code si calcolano quando qualcuno le forza, magari molto dopo
+  `stream_set_arena(prev)`: le celle nuove devono nascere nell'arena della cella di cui si calcola la coda, non in
+  quella attiva in quel momento.
+- Precondizione: uno stream non mescola i regimi (domanda 4).
+
+<details><summary>Suggerimento</summary>
+
+- `arena.c`: l'arena tiene una lista di blocchi; ogni blocco ricorda quanto è grande e quanto ne è usato, e i dati
+  vengono subito dopo la sua intestazione. Un array flessibile in fondo alla struct (`max_align_t data[];`) è già
+  allineato per qualsiasi tipo. Arrotonda ogni richiesta al multiplo di `_Alignof(max_align_t)`, che è una potenza
+  di 2.
+- Quando il blocco corrente non basta: un blocco nuovo da `block_size` byte, o da `size` se la richiesta è più grande.
+  Il resto del blocco vecchio va sprecato, e va bene così.
+- `arena_free` è un ciclo sulla lista, come `stream_release`: salva il successivo prima di liberare il blocco.
+- In `stream.c`: l'arena attiva è una variabile `static`. Ti servono **un punto solo** dove nasce una cella (ce l'hai
+  già: `cell_malloc`) e **un punto solo** dove nasce un ambiente (oggi gli ambienti si allocano con `xmalloc` in sette
+  posti diversi).
+- La cella ricorda la sua arena (il campo nuovo nella struct). In `stream_tail`, mentre gira `tail_fn`, l'arena attiva
+  deve essere quella della cella; dopo, ripristina quella di prima.
+- `stream_retain`, `stream_release` e il rilascio dell'ambiente in `stream_tail`: per una cella dell'arena non fanno
+  niente.
+</details>
+
+Domande per te:
+1. Perché per una cella dell'arena `stream_release` non deve chiamare `free`? Cosa ti direbbe AddressSanitizer? E
+   perché non si chiama nemmeno la sua `EnvRelease`? Pensa a `integers_from`, che adesso passa `free`.
+2. Il test "l'arena segue la cella" forza le code di due stream mentre è attiva un'altra arena. Cosa succederebbe se
+   le celle nuove nascessero nell'arena attiva? E dopo `arena_free` di quell'arena?
+3. Il test "consumare nell'arena": quanti byte occupa uno stream di 100.000 elementi (`sizeof(Stream)` più
+   l'ambiente di `integers_from`)? E un player che legge un campione alla volta a 44.100 Hz per un'ora? Quale regime
+   sceglieresti per il player, e quale per calcolare F(70) o i primi 1000 primi?
+4. Mescolare i regimi: con un'arena attiva, `stream_map(f, ctx, s)` dove `s` è stato creato fuori. Chi rilascia `s`?
+   E al contrario: una cella del refcount che tiene una cella dell'arena, dopo `arena_free`?
+5. Un riferimento **debole** punta a una cella senza contare nel suo refcount. Quale freccia del ciclo di `fibs`
+   renderesti debole: la memo (in avanti) o l'ambiente (all'indietro)? Prova tutte e due, sia con chi tiene la testa
+   sia con chi consuma con `stream_advance`. E per `ones`, che punta a se stessa? (Python affianca al refcount un
+   raccoglitore dei cicli, il modulo `gc`; Swift invece chiede a te di scrivere `weak`.)
+6. Se una funzione scrive un byte oltre la fine di una cella dell'arena, AddressSanitizer se ne accorge? Perché con
+   `malloc` sì? (Facoltativo: `ASAN_POISON_MEMORY_REGION` in `<sanitizer/asan_interface.h>`.)
+7. I test controllano che gli ambienti finiscano nell'arena con un limite inferiore su `arena_used`. Come
+   verificheresti con `leaks` che nessun ambiente sia nato con `malloc`? (Tappa 4, domanda 6.)
+
+---
+
+## L'ultima tappa (in preparazione)
+
+La preparo quando arrivi qui, così la adattiamo a come hai scritto la tappa 5.
+
 6. **Il ponte verso il player.** Uno stream che tira i dati da una sorgente esterna (come `gen_to_stream`, o come
    `read_packet` che tira byte dal ring buffer), e una pipeline di campioni: `smooth`, `scale_stream` come volume,
-   `zero_crossings`. Chi spinge, chi tira, e dove sta il buffer.
+   `zero_crossings`. Chi spinge, chi tira, dove sta il buffer, e quale regime di memoria.

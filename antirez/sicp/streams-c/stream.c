@@ -368,3 +368,14 @@ Stream *stream_advance(Stream *s) {
 size_t stream_live_cells(void) {
   return live_cells;
 }
+
+/* -------------------------------------------------------------------------
+ * Tappa 5 — cicli: refcount o arena (convenzione in stream.h)
+ * Oltre a stream_set_arena cambiano le funzioni che allocano celle e ambienti,
+ * stream_tail, stream_retain e stream_release.
+ * ------------------------------------------------------------------------- */
+
+Arena *stream_set_arena(Arena *a) {
+  (void)a;
+  TODO(5);
+}
