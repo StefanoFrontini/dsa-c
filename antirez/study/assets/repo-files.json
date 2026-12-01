@@ -1,5 +1,5 @@
 {
-"generated": "2026-11-22",
+"generated": "2026-12-01",
 "files": [
 "Gemini-Reference Counting e Ownership in C-20261003-1108.md",
 "bst.c",
@@ -68,6 +68,8 @@
 "sicp/pair.ts",
 "sicp/streams-c/Makefile",
 "sicp/streams-c/README.md",
+"sicp/streams-c/arena.c",
+"sicp/streams-c/arena.h",
 "sicp/streams-c/stream.c",
 "sicp/streams-c/stream.h",
 "sicp/streams-c/test/test.h",
@@ -75,6 +77,7 @@
 "sicp/streams-c/test/test_02_memo.c",
 "sicp/streams-c/test/test_03_operazioni.c",
 "sicp/streams-c/test/test_04_ownership.c",
+"sicp/streams-c/test/test_05_arena.c",
 "sicp/streams/README.md",
 "sicp/streams/package.json",
 "sicp/streams/prova.ts",

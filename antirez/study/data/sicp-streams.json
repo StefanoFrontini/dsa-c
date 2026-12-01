@@ -317,6 +317,30 @@
         "memoria-c/owner-vs-osservatore"
       ],
       "difficulty": 3
+    },
+    {
+      "id": "sicp-streams/c-arena",
+      "title": "Stream in C: i cicli e l'arena",
+      "summary": "Tappa 5 in C: un'arena (bump allocator) libera tutto insieme, cicli compresi. Allineamento (_Alignof, max_align_t, padding), array flessibile max_align_t data[] nel blocco, blocco corrente in testa alla lista, byte come numeri e un solo cast char*, arrotondamento con la maschera per le potenze di 2. Le celle ricordano la loro arena e stream_tail fa nascere la coda nella stessa (l'arena segue la cella); retain/release/EnvRelease non fanno niente per l'arena. Refcount per il player, arena per F(70); regimi da non mescolare; riferimenti deboli (memo debole sempre sbagliata, ambiente debole solo tenendo la testa); ASan non vede dentro i blocchi; leaks per gli ambienti sfuggiti.",
+      "turns": [],
+      "projects": [
+        "sicp-streams"
+      ],
+      "code_refs": [
+        "sicp/streams-c/arena.c",
+        "sicp/streams-c/arena.h",
+        "sicp/streams-c/stream.c",
+        "sicp/streams-c/stream.h",
+        "sicp/streams-c/test/test_05_arena.c"
+      ],
+      "related": [
+        "sicp-streams/c-chi-possiede",
+        "sicp-streams/c-memo-nella-cella",
+        "memoria-c/arena-allocator",
+        "memoria-c/refcount-retain-release",
+        "pratt-alberi/arena-allocator"
+      ],
+      "difficulty": 3
     }
   ],
   "projects": [
@@ -325,9 +349,9 @@
       "title": "SICP 3.5 Streams in TypeScript (percorso a tappe)",
       "path": "sicp/streams/src/stream.ts, sicp/streams/src/generators.ts, sicp/streams/src/animation.ts, sicp/streams/test/, sicp/language-picture/animation.ts, sicp/streams-c/",
       "status": "working",
-      "last_modified": "2026-11-22",
+      "last_modified": "2026-12-01",
       "build": "cd sicp/streams && npm run typecheck (tsc --noEmit) → nessun errore",
-      "run": "cd sicp/streams && npm test → 54/54 (9 tappe); cd sicp/streams-c && make test → 25/25 (tappe 1-4 in C)",
+      "run": "cd sicp/streams && npm test → 54/54 (9 tappe); cd sicp/streams-c && make test → 34/34 (tappe 1-5 in C)",
       "works": [
         "tappa 1: cons_stream con coda ritardata, take che non forza oltre il necessario, array_to_stream, integers_from",
         "tappa 2: memo con flag separato, cons_stream memoizzato",
@@ -340,12 +364,13 @@
         "stream in C, tappa 1 (sicp/streams-c/stream.c): cons_stream/stream_tail con TailFn + ambiente sull'heap, take e stream_ref come cicli (un milione di elementi a stack costante), integers_from, stream_enumerate_interval, array_to_stream (prende in prestito l'array), allocazioni solo quando nasce una cella",
         "stream in C, tappa 2: memo dentro la cella, tail_fn messo a NULL come flag \"già calcolata\" (anche la coda vuota si memoizza), ones implicito con &ones",
         "stream in C, tappa 3: stream_map/stream_map2 con contesto void *ctx preso in prestito, stream_filter come ciclo (stack costante), add/mul_streams con stream_map2, scale_stream con il fattore copiato sull'heap, fibs implicito lineare grazie alla memo",
-        "stream in C, tappa 4: refcount ed EnvRelease, stream_release iterativo, stream_advance, map/map2/filter/scale_stream che possiedono la sorgente, costruttori con cons_stream_owning(..., free); 0 leak con leaks --atExit"
+        "stream in C, tappa 4: refcount ed EnvRelease, stream_release iterativo, stream_advance, map/map2/filter/scale_stream che possiedono la sorgente, costruttori con cons_stream_owning(..., free); 0 leak con leaks --atExit",
+        "stream in C, tappa 5: arena (arena.c: blocchi in lista con il corrente in testa, max_align_t data[], arrotondamento con la maschera), celle con la loro arena e stream_set_arena, code nate nell'arena della cella, retain/release/EnvRelease senza effetto nell'arena; fibs e ones liberati con arena_free, 0 leak con leaks nei due regimi"
       ],
       "missing": [
-        "stream in C: tappe 5-6 da preparare (cicli: refcount o arena; ponte verso il player)"
+        "stream in C: tappa 6 da preparare (ponte verso il player)"
       ],
-      "next_step": "Stream in C, tappa 5: i cicli (fibs lascia 3 celle, ones 1): refcount, arena o riferimenti deboli?",
+      "next_step": "Stream in C, tappa 6: il ponte verso il player (stream di campioni consumati con stream_advance a memoria costante).",
       "concepts": [
         "sicp-streams/thunk-eager",
         "sicp-streams/memo",
@@ -362,14 +387,13 @@
         "sicp-streams/c-closure-a-mano",
         "sicp-streams/c-memo-nella-cella",
         "sicp-streams/c-map-filter-contesto",
-        "sicp-streams/c-chi-possiede"
+        "sicp-streams/c-chi-possiede",
+        "sicp-streams/c-arena"
       ]
     }
   ],
   "gemini_errors": [],
-  "open_questions": [
-    "In C: dove vivono flag e valore memoizzato, chi possiede la coda calcolata e quando la si libera (refcount o arena)?"
-  ],
+  "open_questions": [],
   "side_topics": [],
   "self_check": [
     {
@@ -893,6 +917,114 @@
       "concept": "sicp-streams/c-chi-possiede",
       "difficulty": 3,
       "a": "Quando l'ambiente non appartiene alla cella e quindi non va rilasciato: `NULL`, una variabile globale o statica, oppure una variabile di chi chiama che vive più dello stream, come `&fibs` e `&ones` nei test (un `free` lì sarebbe un errore). \"Senza ambiente\" è solo un caso: il punto è chi possiede l'ambiente, non se c'è."
+    },
+    {
+      "q": "Cos'è un'arena (bump allocator)? Cosa guadagni e cosa perdi rispetto al refcount? Dove si usa, e antirez l'ha usata in Redis?",
+      "concept": "sicp-streams/c-arena",
+      "difficulty": 2,
+      "a": "Un allocatore che chiede a `malloc` blocchi grandi, li dà a pezzi uno dopo l'altro (di solito un'addizione) e li libera tutti insieme. Guadagni: allocazione velocissima, nessuna `free` per oggetto, i cicli muoiono con l'arena. Perdi: la memoria cresce fino alla fine (niente si libera prima), non partono distruttori, ASan non vede gli sconfinamenti tra pezzi dello stesso blocco. Si usa dove tanti oggetti nascono e muoiono insieme: compilatori (LLVM `BumpPtrAllocator`), richieste di un server (pool di nginx e APR), `ArenaAllocator` di Zig, young generation di V8. In Redis `RM_PoolAlloc` (`src/module.c`, 2016) è un'arena liberata quando ritorna la callback del modulo; il resto di Redis usa il refcount."
+    },
+    {
+      "q": "Cosa vuol dire che un tipo ha allineamento 8? Cosa dicono `_Alignof` e `max_align_t`, e perché `arena_alloc` deve allineare a `_Alignof(max_align_t)`?",
+      "concept": "sicp-streams/c-arena",
+      "difficulty": 2,
+      "a": "Che deve stare a un indirizzo multiplo di 8. `_Alignof(T)` (C11) restituisce l'allineamento richiesto da T, calcolato durante la compilazione; `max_align_t` è il tipo con l'allineamento più grande tra quelli standard (8 su M1, 16 su Linux x86_64). Un accesso disallineato è comportamento indefinito (UBSan: `misaligned address`), anche se l'M1 lo tollera. `malloc` garantisce memoria adatta a qualsiasi tipo; `arena_alloc` restituisce un `void *` e non sa cosa ci metterai, quindi deve dare la stessa garanzia: ogni pezzo comincia a un multiplo di `_Alignof(max_align_t)`."
+    },
+    {
+      "q": "Perché `struct { double d; char c; }` ha `sizeof` 16 e non 9?",
+      "concept": "sicp-streams/c-arena",
+      "difficulty": 2,
+      "a": "Il compilatore aggiunge 7 byte di padding in fondo: la dimensione di una struct è un multiplo del suo allineamento (8, quello del `double`), perché in un array il secondo elemento comincia subito dopo il primo e il suo `d` deve essere ancora a un multiplo di 8. Con `{char c; double d;}` il padding sta in mezzo: `d` a offset 8, sempre 16 byte. L'ordine dei campi conta."
+    },
+    {
+      "q": "Cos'è un array flessibile? Perché in `struct Block` si scrive `max_align_t data[]` e non `unsigned char data[]`?",
+      "concept": "sicp-streams/c-arena",
+      "difficulty": 2,
+      "a": "L'ultimo campo di una struct, `T data[];` senza dimensione: `sizeof` non lo conta, e si alloca `sizeof(struct) + n` con una sola `malloc`, così intestazione e dati stanno insieme (una `free`, dati vicini; le `sds` di Redis). Il tipo dell'array decide dove comincia: dopo `{void *p; unsigned n;}` un `unsigned char data[]` comincia a 12, disallineato per un `double`; `max_align_t data[]` costringe il compilatore ad aggiungere padding e cominciare a 16. L'allineamento lo garantisce il compilatore, anche se un giorno cambiano i campi prima."
+    },
+    {
+      "q": "Si può fare un array di struct con array flessibile? Chi garantisce l'allineamento di oggetti di dimensione variabile messi uno dopo l'altro?",
+      "concept": "sicp-streams/c-arena",
+      "difficulty": 3,
+      "a": "No: lo standard lo vieta (clang con `-pedantic`: `may not be used as an array element`), perché `sizeof` non conta i dati e il secondo elemento cadrebbe sopra i dati del primo. Dentro un oggetto l'allineamento lo garantisce il compilatore (padding); l'inizio di un'allocazione lo garantisce `malloc`; più oggetti di dimensione variabile nello stesso buffer devono essere allineati dal programmatore, arrotondando ogni dimensione: è il mestiere di `arena_alloc`. Nell'arena: blocco allineato da `malloc`, `data` dal compilatore, i pezzi dall'arrotondamento (se il primo è allineato e ogni dimensione è un multiplo di 8, lo sono tutti)."
+    },
+    {
+      "q": "In `arena.c`, perché `used` come `max_align_t *` con `b->data + rounded` sbagliava? Come conviene rappresentare quanto è pieno un blocco?",
+      "concept": "sicp-streams/c-arena",
+      "difficulty": 3,
+      "a": "L'aritmetica dei puntatori conta elementi, non byte: `data + rounded` avanza di `rounded × sizeof(max_align_t)` byte (8 volte troppo su M1), e `current->data + used` con `used` in byte dava `heap-buffer-overflow`. Anche il confronto `used + rounded > data + size` calcolava un puntatore oltre la fine del blocco, comportamento indefinito già solo calcolarlo. Meglio un `size_t` con i byte occupati: la condizione diventa `used + rounded > size`, tra numeri, e serve un solo cast `(char *)data + used` dove si restituisce il pezzo."
+    },
+    {
+      "q": "Dove si inserisce un blocco nuovo nella lista dell'arena? Perché non serve scorrerla, e come fa `arena_used` a costare un'addizione?",
+      "concept": "sicp-streams/c-arena",
+      "difficulty": 2,
+      "a": "In testa: l'ordine dei blocchi non conta né per `arena_free` (li libera tutti) né per `arena_alloc` (le serve solo il corrente), quindi il blocco corrente è sempre la testa e l'inserimento costa O(1), senza ciclo e senza puntatore alla coda. Va collegato al vecchio (`b->next = a->next`): metterlo in `a->next` e basta perde tutti i blocchi precedenti (6 leak su 7 con `leaks`, invisibili ai test). `arena_used` legge un totale tenuto nell'arena e aggiornato a ogni `arena_alloc`; vale 0 anche senza blocchi."
+    },
+    {
+      "q": "Una richiesta più grande di un blocco ha un blocco tutto suo. Se lo metti in testa, cosa succede alla richiesta piccola successiva? Come eviti lo spreco?",
+      "concept": "sicp-streams/c-arena",
+      "difficulty": 3,
+      "a": "Il blocco grande diventa il corrente ed è già pieno: la richiesta piccola crea un altro blocco, e lo spazio libero del blocco di prima va perso per sempre. Basta che il blocco grande non finisca in testa: al secondo posto della lista costa O(1) (in coda costerebbe un giro; se la lista è vuota è l'unico blocco). Il pool di Redis accetta lo spreco: blocchi da 8 KB e richieste grandi rare."
+    },
+    {
+      "q": "Perché `(char *)p + n` e non `(void *)p + n`?",
+      "concept": "sicp-streams/c-arena",
+      "difficulty": 2,
+      "a": "Per spostare un puntatore di n elementi il C deve conoscere `sizeof` dell'elemento, e `sizeof(void)` non esiste. GCC e clang contano `void` come 1 byte per estensione GNU: con `-std=gnu11` compila senza avvisi, con `-std=c11 -pedantic` dà `arithmetic on a pointer to void is a GNU extension`. `char` ha `sizeof` 1 per definizione: è il tipo standard per contare in byte."
+    },
+    {
+      "q": "Come si arrotonda per eccesso a un multiplo di A con `&` e `~`? Perché funziona solo con le potenze di 2, e quanto si guadagna?",
+      "concept": "sicp-streams/c-arena",
+      "difficulty": 3,
+      "a": "`(x + A - 1) & ~(A - 1)`. Una potenza di 2 ha un solo bit acceso, `A - 1` sono i bit bassi, e un multiplo di A ha i bit bassi a zero: `x & ~(A - 1)` arrotonda per difetto, sommare prima `A - 1` porta oltre il multiplo successivo chi non lo è già (13 → 16, 16 resta 16). Con 12 no: 13 + 11 = 24 = `11000`, `~11` = `…10100`, risultato 16, perché i multipli di 12 non si riconoscono dai bit bassi. Con A costante il guadagno è nullo: clang `-O2` compila anche `/` e `%` in `add` + `and`. Serve quando A è un parametro (resterebbe una `udiv`). La maschera deve essere larga quanto `x`: `~7u` su un `size_t` azzera i 32 bit alti."
+    },
+    {
+      "q": "In `stream_tail`, perché si imposta sempre l'arena della cella intorno a `tail_fn`, anche quando è `NULL`? Cosa succedeva con un `if (s->arena != NULL)`?",
+      "concept": "sicp-streams/c-arena",
+      "difficulty": 3,
+      "a": "Perché la coda deve nascere nel regime della cella: \"l'arena segue la cella\" vale anche quando la cella è del refcount. Con il ramo solo per le celle dell'arena, la coda di una cella del refcount forzata mentre un'arena era attiva nasceva in quell'arena: il test contava 1 cella del refcount invece di 101 e trovava byte nell'arena; dopo `arena_free` la catena di `result` puntava in memoria liberata (`heap-use-after-free` in `stream_release`). Lo scambio e il ripristino funzionano anche annidati, come uno stack."
+    },
+    {
+      "q": "Perché per una cella dell'arena `stream_release` non deve chiamare `free` né la sua `EnvRelease`? Cosa direbbe AddressSanitizer?",
+      "concept": "sicp-streams/c-arena",
+      "difficulty": 2,
+      "a": "La memoria della cella e dell'ambiente è un pezzo dentro un blocco dell'arena, che la libera tutta con `arena_free`. `free` su quel pezzo non è una doppia free: è una free su un indirizzo che `malloc` non ha mai dato. ASan: `attempting free on address which was not malloc()-ed`, a 24 byte dentro il blocco (l'intestazione `Block`); senza ASan l'allocatore può corrompersi e fallire molto dopo. L'`EnvRelease` di `integers_from` è `free` (stesso errore), quella di map rilascia gli stream contenuti, che per celle dell'arena non serve. Il regime appartiene alla cella (il campo `arena`), non al programma: le due specie convivono."
+    },
+    {
+      "q": "Cosa succederebbe se le code nascessero nell'arena attiva invece che in quella della cella? E se si libera un'arena ancora attiva?",
+      "concept": "sicp-streams/c-arena",
+      "difficulty": 3,
+      "a": "Una coda vivrebbe meno della cella che la punta: le code di uno stream del refcount, o di uno stream dell'arena b, forzate con a attiva nascerebbero in a; dopo `arena_free(a)` la cella punta in memoria liberata (`heap-use-after-free`, metà dello stream di b sparito con a). Regola: una coda deve vivere almeno quanto la cella che la punta, e nascere nello stesso regime lo garantisce. Liberare un'arena ancora attiva è un altro errore, di chi usa la libreria: ogni cella nuova nascerebbe in memoria liberata. I test chiamano sempre `stream_set_arena(prev)` prima di `arena_free`."
+    },
+    {
+      "q": "Quanti byte occupano 100.000 elementi di `integers_from` nell'arena? E un player a 44.100 Hz per un'ora? Quale regime per il player, e quale per F(70)?",
+      "concept": "sicp-streams/c-arena",
+      "difficulty": 3,
+      "a": "56 byte di cella + 8 di ambiente = 64 byte per elemento (già multipli di 8): 6,4 MB per 100.000 elementi (le intestazioni dei blocchi pesano pochissimo). Un'ora di player: 158.760.000 celle, circa 10,2 GB, più della RAM di un M1 da 8 GB. Il player usa il refcount, che tiene la memoria costante se si consuma con `stream_advance` e nessuno tiene la testa. F(70) usa l'arena: calcolo breve con un ciclo che il refcount non libera, 71 celle × 56 + 69 ambienti di `map2` × 32 = 6184 byte misurati (le celle 0 e 1 hanno `&fibs`, che non sta nell'arena), poi `arena_free` e 0 leak."
+    },
+    {
+      "q": "Mescolare i regimi: con un'arena attiva, `stream_map(f, ctx, s)` dove `s` è del refcount. Chi rilascia `s`? E una cella del refcount che possiede una cella dell'arena, dopo `arena_free`?",
+      "concept": "sicp-streams/c-arena",
+      "difficulty": 3,
+      "a": "Nessuno: `s` ora appartiene alla cella della map, che vive nell'arena e la cui `EnvRelease` non parte mai; `arena_free` libera la memoria dell'ambiente, ma liberare un ambiente non è rilasciare gli stream che contiene. Misurato con `leaks`: 12 leak per 720 byte (11 celle + l'ambiente dell'ultima cella di `integers_from`). Al contrario, il rilascio della cella del refcount arriva a `stream_release(e->s)`, che legge `s->arena` in memoria liberata: `heap-use-after-free`. Senza ASan quei byte possono essere già di un altro oggetto; con un `NULL` lì decrementa il refcount di qualcun altro e chiama `free` a metà di un blocco, e l'errore esplode altrove. Per questo è una precondizione."
+    },
+    {
+      "q": "Cos'è un riferimento debole? Quale freccia del ciclo di `fibs` renderesti debole, la memo o l'ambiente? E in `ones`?",
+      "concept": "sicp-streams/c-arena",
+      "difficulty": 3,
+      "a": "Un riferimento che punta senza contare (niente retain né release): non tiene vivo l'oggetto e, messo su una freccia di un ciclo, lo rompe. Quando l'oggetto muore si azzera (`weak` di Swift, `weakref` di Python) o resta pendente (`unowned`, e il C). Una freccia debole fa morire le celle prima, mai dopo: il rischio è seguire una cella morta. Memo debole: sbagliata sempre, la coda appena calcolata non la tiene nessuno. Ambiente debole: funziona se qualcuno tiene la testa (n-1 e n-2 sono tenute dalla catena di `result`), non con `stream_advance` (il consumatore le ha già rilasciate e `stream_tail(n)` le segue). Nessuna scelta va bene per tutti e due: dipende da come si usa lo stream, per questo Python ha il `gc` e qui l'arena. `ones`: freccia debole su se stessa sempre sicura, perché seguendola parti da una cella viva."
+    },
+    {
+      "q": "Se una funzione scrive un byte oltre la fine di una cella dell'arena, AddressSanitizer se ne accorge? Perché con `malloc` sì?",
+      "concept": "sicp-streams/c-arena",
+      "difficulty": 3,
+      "a": "No: il byte finisce nel primo byte del pezzo successivo (per una cella, il `head`) senza errori, e il bug si vede dopo, altrove. Il `malloc` di ASan mette zone proibite (redzone, `fa` nella memoria ombra) prima e dopo ogni allocazione, quindi lo sconfinamento viene fermato subito (`heap-buffer-overflow ... 0 bytes after 56-byte region`). L'arena è una sola `malloc`: ASan protegge i bordi del blocco, ma dentro è tutto valido, e solo l'arena sa che lì ci sono oggetti diversi. Rimedio: spazio dopo ogni pezzo marcato con `ASAN_POISON_MEMORY_REGION`."
+    },
+    {
+      "q": "I test controllano gli ambienti dell'arena solo con un limite inferiore su `arena_used`. Come verifichi con `leaks` che nessun ambiente nasca con `malloc`?",
+      "concept": "sicp-streams/c-arena",
+      "difficulty": 3,
+      "a": "Un programma che usa ogni costruttore nell'arena, forza le code e chiama `arena_free`, compilato senza ASan e lanciato con `leaks --atExit`: deve dare 0 leak. Dopo `arena_free` la memoria dell'arena è tornata a `malloc`; un ambiente nato con `malloc` invece resta allocato (la sua `EnvRelease` non parte mai) e nessuno lo punta più, quindi `leaks` lo segnala. `stream_live_cells` conta solo le celle, e i test controllano solo `map2` e `integers_from`: una copia con `malloc` al posto di `xmalloc` in `scale_stream` passa 9/9 ma dà 101 leak. `leaks` vede solo i percorsi eseguiti, per questo servono tutti i costruttori."
     }
   ]
 }
