@@ -387,3 +387,32 @@ Arena *stream_set_arena(Arena *a) {
   arena_active = a;
   return prev;
 }
+
+/* -------------------------------------------------------------------------
+ * Tappa 6 — il ponte verso il player (convenzione in stream.h)
+ * ------------------------------------------------------------------------- */
+
+Stream *source_to_stream(Source next, void *src) {
+  (void)next, (void)src;
+  TODO(6);
+}
+
+Stream *smooth(Stream *s) {
+  (void)s;
+  TODO(6);
+}
+
+Value sign_change_detector(Value current, Value previous) {
+  (void)current, (void)previous;
+  TODO(6);
+}
+
+Stream *zero_crossings(Stream *s) {
+  (void)s;
+  TODO(6);
+}
+
+size_t stream_fill(Stream **s, Value *out, size_t n) {
+  (void)s, (void)out, (void)n;
+  TODO(6);
+}

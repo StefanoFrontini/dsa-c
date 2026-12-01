@@ -16,8 +16,9 @@ In TypeScript tre cose erano gratis, e in C diventano esplicite:
 
 ```sh
 cd antirez/sicp/streams-c
-make t1          # solo la tappa 1 (t2, t3, t4, t5 per le altre)
+make t1          # solo la tappa 1 (t2 … t6 per le altre)
 make test        # tutte le tappe
+make play        # facoltativo, tappa 6: lo stream suona (SDL3)
 make clean
 ```
 
@@ -288,10 +289,97 @@ Domande per te:
 
 ---
 
-## L'ultima tappa (in preparazione)
+## Tappa 6 — Il ponte verso il player
 
-La preparo quando arrivi qui, così la adattiamo a come hai scritto la tappa 5.
+Da implementare: `source_to_stream`, `smooth`, `sign_change_detector`, `zero_crossings`, `stream_fill`. Test:
+`make t6` (e `make test`). Facoltativo: la callback di `play.c`, poi `make play` per **sentire** uno stream.
 
-6. **Il ponte verso il player.** Uno stream che tira i dati da una sorgente esterna (come `gen_to_stream`, o come
-   `read_packet` che tira byte dal ring buffer), e una pipeline di campioni: `smooth`, `scale_stream` come volume,
-   `zero_crossings`. Chi spinge, chi tira, dove sta il buffer, e quale regime di memoria.
+### Chi spinge e chi tira
+
+Finora i dati nascevano dentro lo stream: numeri, array. Nel player arrivano da fuori, e fra due pezzi di programma
+ci sono sempre due modi di passarseli:
+- **push**: decide chi produce. Il thread di rete scrive nel ring buffer appena arrivano i byte; il thread di
+  decodifica chiama `SDL_PutAudioStreamData` appena ha dei campioni.
+- **pull**: decide chi consuma. FFmpeg chiama `read_packet` quando ha fame di byte; SDL chiama una callback quando
+  la sua coda si sta svuotando; uno stream calcola la coda quando qualcuno la forza.
+
+Il player di `../../networking/client_http.c`, freccia per freccia:
+
+```
+rete ─push─► ring buffer ─pull (read_packet)─► FFmpeg ─push (SDL_PutAudioStreamData)─► coda di SDL ─pull─► casse
+   thread di rete                          thread di decodifica                               thread audio di SDL
+```
+
+Uno stream è **pull** dall'inizio alla fine: si calcola solo quello che qualcuno chiede. Questa tappa costruisce il
+lato pull con gli stream:
+
+```
+sorgente ─pull (next)─► source_to_stream ─► smooth / scale_stream / zero_crossings ─pull (stream_fill)─► callback audio
+```
+
+- **`source_to_stream(next, src)`** trasforma una sorgente esterna in uno stream: è `gen_to_stream` della tappa 8
+  in TypeScript, e `src` è il `void *opaque` che FFmpeg passa a `read_packet`. Ogni valore si chiede alla
+  sorgente una volta sola, e solo quando serve.
+- **`smooth`** e **`zero_crossings`** sono la tappa 7 di TypeScript (es. 3.76 e 3.74) in C. Tutte e due leggono il
+  loro stream **due volte**: `s` e la sua coda, oppure `s` e "0 seguito da `s`". Con il refcount, chi tiene il
+  secondo riferimento?
+- **`stream_fill(&s, out, n)`** è il consumatore: come `take`, ma consuma (le celle date muoiono) e lascia `s` sul
+  prossimo valore. È quello che fa una callback audio ogni volta che SDL la chiama: 512 campioni a 44.100 Hz sono
+  11,6 millisecondi di suono.
+
+Il test più importante è l'ultimo: un secondo di audio, sorgente → `smooth` → volume, consumato a blocchi di 512.
+Deve restare a **memoria costante**: tra un blocco e l'altro vivono poche celle, non tutto quello che è già suonato.
+
+<details><summary>Suggerimento</summary>
+
+- `source_to_stream`: è fatta come `integers_from`. La testa: chiama `next` una volta; se restituisce `false`, lo
+  stream vuoto. L'ambiente contiene quello che serve alla coda per richiamare `source_to_stream`: `next` e `src`.
+  `src` è in prestito: liberando l'ambiente, non va liberato.
+- `smooth`: `stream_map2` con una funzione `static` che fa la media. Il secondo stream è la coda di `s`, ma
+  `stream_map2` prende possesso di tutti e due e `stream_tail` presta (tappa 4). Attenzione a `s` vuoto.
+- `zero_crossings`: `stream_map2(..., s, zero_davanti)`, dove `zero_davanti` è una cella con testa 0 la cui coda
+  restituisce `s`. Quella cella possiede un riferimento a `s`, quindi il suo ambiente si rilascia con una
+  `EnvRelease` che rilascia `s`. Quanti riferimenti a `s` ti servono in tutto?
+- `stream_fill`: un ciclo. Copia la testa, poi `stream_advance`. Si ferma a `n` o quando lo stream finisce.
+</details>
+
+### Facoltativo: farlo suonare
+
+`play.c` costruisce un accordo di La maggiore: tre oscillatori (sorgenti) → `source_to_stream` → `add_streams` →
+`scale_stream` come volume. Poi apre l'audio con SDL3, come il player, ma in modo **pull**: passa a
+`SDL_OpenAudioDeviceStream` una callback (`feed`) che SDL chiama dal suo thread audio quando ha bisogno di campioni.
+Il corpo di `feed` lo scrivi tu (le istruzioni sono nel commento), poi `make play`. Si compila senza sanitizer e
+con `-O2`: è una demo, non un test. Se l'editor dice che non trova `SDL3/SDL.h` non è un errore: il Makefile prende
+i percorsi da `pkg-config sdl3`.
+
+Domande per te:
+1. **Chi spinge e chi tira** in `client_http.c`: per ognuna delle quattro frecce dello schema, chi decide quando, in
+   quale thread, e dove sta il buffer. Perché tra un push e un pull c'è sempre un buffer? Dove metteresti uno
+   stream nel player vero, e cosa sarebbe la sua sorgente?
+2. **Uno in anticipo**: dopo `stream_fill` di 512 campioni la sorgente è stata chiamata 513 volte. Perché? Succedeva
+   anche con `gen_to_stream` in TypeScript? Per il player è un problema?
+3. **Una sorgente, due lettori**: `smooth` e `zero_crossings` leggono il loro stream due volte, ma la sorgente dà
+   ogni campione una volta sola. Cosa lo garantisce? Cosa succederebbe con un generatore senza memo (tappa 8)?
+4. **"Vuoto adesso" o "finito"?** `next` sa dire solo `true` o `false`. Se la rete rallenta e la sorgente non ha un
+   campione pronto, cosa succede allo stream se `next` restituisce `false`? E dopo, quando i dati arrivano?
+   `read_packet` ha lo stesso problema: come lo risolve? Una callback audio può fare lo stesso? Se no, chi deve
+   controllare quanti campioni ci sono prima di chiamare `stream_fill`, e cosa suona se non ce ne sono abbastanza?
+5. **Thread**: in `play.c` lo stream lo usa il thread audio di SDL, ma `live_cells` e i refcount non sono atomici.
+   Perché qui va bene? Quando smetterebbe di andare bene? (Tappa 2, domanda 3.)
+6. **Il regime**: il player usa il refcount (tappa 5, domanda 3). E se ogni chiamata della callback usasse un'arena
+   sua, liberata quando la callback torna, come il pool di `RM_PoolAlloc` in Redis? Pensa a `p->s` dopo il
+   ritorno. E un'arena per tutta la canzone?
+7. **Il costo per campione**: quante celle nascono e muoiono per ogni campione in `play.c`? Quante `malloc` al
+   secondo fanno, a 44.100 Hz? Le linee guida dell'audio in tempo reale dicono di non chiamare `malloc` nella
+   callback: perché? Come ridurresti le allocazioni? (Pensa a uno stream di **blocchi** invece che di campioni.)
+8. **Gli ambienti**: se `source_to_stream` usasse `cons_stream` invece di `cons_stream_owning`, quale test se ne
+   accorgerebbe? Come lo verificheresti? (Tappa 5, domanda 7.)
+
+---
+
+## Dopo l'ultima tappa
+
+Il passo successivo è uscire dagli esercizi: nel player vero, il thread di decodifica spinge i campioni in un ring
+buffer di PCM (come quello dei byte compressi), una `Source` li legge da lì, e la callback di SDL li tira con
+`stream_fill`, con `smooth` o un volume in mezzo. È la domanda 1 messa in codice, e la domanda 4 diventa il problema
+vero: cosa fare quando la rete non tiene il passo.

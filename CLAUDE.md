@@ -12,6 +12,7 @@ Scrivi in italiano.
   `networking/actor/`), `snake`, `game_of_life`, esercizi sparsi nella root di `antirez/`.
   - `antirez/sicp/` — SICP in TypeScript: `language-picture/` (picture language + combinatori di Smullyan),
     `streams/` (esercizi a tappe sugli stream, vedi sotto), `streams-c/` (gli stessi stream in C).
+  - `antirez/actors-c/` — attori in C a tappe (push, pull, backpressure), da riportare poi nel player ad attori.
   - `antirez/study/` — **mappa della conoscenza e sito di studio** (pubblicato su Netlify, vedi sotto).
 - Fuori da `antirez/` (2025, più vecchi e semplici): algoritmi e strutture dati di base (`binary-search`, `*-sort`,
   `dynamic-array`, `queue`, `stack`, `singly-linked-list`, `two-crystal-balls`), esercizi da `beej/` (Beej's Guide),
@@ -49,7 +50,9 @@ Non serve leggere tutto il codice per orientarti: è già stato fatto e verifica
 - Stream SICP: `cd antirez/sicp/streams && node --test test/01-basi.test.ts` (Node 24 esegue i `.ts`, niente
   `npm install`); tipi: `npm run typecheck`. Percorso a 9 tappe (8: generatori in `src/generators.ts`; 9: animazione in `src/animation.ts` + `language-picture/animation.ts`, build con `tsc -p tsconfig.anim.json`) in `antirez/sicp/streams/README.md`.
 - Stream in C: `cd antirez/sicp/streams-c && make test` (o `make t1`…): binari in `$TMPDIR/streams-c`, `-O0` + ASan/UBSan,
-  ogni test in un processo figlio. Percorso a tappe (1-5 pronte, 6 da preparare; dalla tappa 4 refcount con `stream_retain`/`stream_release`, dalla 5 un'arena in `arena.c`, compilata con `stream.c`; per provare una copia fuori dal repo usa `make OUT=...`, altrimenti i binari in `$TMPDIR/streams-c` si mescolano) in `antirez/sicp/streams-c/README.md`.
+  ogni test in un processo figlio. Percorso a tappe (1-6 pronte; dalla tappa 4 refcount con `stream_retain`/`stream_release`, dalla 5 un'arena in `arena.c`, compilata con `stream.c`; nella 6 `make play`, demo facoltativa con SDL3 in `play.c`, fuori da `make test`; per provare una copia fuori dal repo usa `make OUT=...`, altrimenti i binari in `$TMPDIR/streams-c` si mescolano) in `antirez/sicp/streams-c/README.md`.
+- Attori in C: `cd antirez/actors-c && make test` (o `make t1`…): stesse regole degli stream in C (binari in
+  `$TMPDIR/actors-c`, `-O0` + ASan/UBSan, un processo per test). Percorso a 5 tappe (1 pronta) in `antirez/actors-c/README.md`.
 - Picture language: `tsc -p antirez/sicp/language-picture` → `script.js`, poi un server http statico.
 
 ## Sito di studio (`antirez/study/`)

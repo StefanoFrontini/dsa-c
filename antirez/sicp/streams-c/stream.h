@@ -187,4 +187,44 @@ size_t stream_live_cells(void);
  */
 Arena *stream_set_arena(Arena *a);
 
+/* -------------------------------------------------------------------------
+ * Tappa 6 — il ponte verso il player
+ *
+ * Finora gli stream nascevano da numeri (integers_from) o da array. Il player
+ * ha dei dati che arrivano da fuori (la rete, il decoder): uno stream li TIRA
+ * da una sorgente, un campione alla volta e solo quando qualcuno lo chiede, e
+ * il consumatore (la callback audio) li tira dallo stream a blocchi.
+ * La convenzione della tappa 4 vale anche qui.
+ * ------------------------------------------------------------------------- */
+
+/* Una sorgente esterna: next(src, &x) mette in x il prossimo valore e
+ * restituisce true, oppure restituisce false se la sorgente è finita. src è lo
+ * stato della sorgente (un array e una posizione, un oscillatore, un ring
+ * buffer...), che next riceve intatto: è il void *opaque di read_packet. */
+typedef bool (*Source)(void *src, Value *out);
+
+/* Lo stream dei valori di una sorgente. src è IN PRESTITO: resta di chi chiama
+ * e deve vivere più dello stream. next si chiama una volta sola per elemento, e
+ * solo quando serve: per la testa subito (una cella ha sempre la testa), per
+ * ogni coda quando qualcuno la forza. Sorgente già finita: lo stream vuoto. */
+Stream *source_to_stream(Source next, void *src);
+
+/* Es. 3.76: (x0 + x1) / 2, (x1 + x2) / 2, ... un elemento in meno di s (meno
+ * di due elementi: lo stream vuoto). Prende possesso di s. */
+Stream *smooth(Stream *s);
+
+/* Es. 3.74: 1 se il segnale passa da negativo a non negativo, -1 se passa da
+ * non negativo a negativo, 0 altrimenti. */
+Value sign_change_detector(Value current, Value previous);
+
+/* sign_change_detector(x0, 0), sign_change_detector(x1, x0), ...: lo stesso
+ * numero di elementi di s, il primo confrontato con 0. Prende possesso di s. */
+Stream *zero_crossings(Stream *s);
+
+/* Il consumatore del player: copia in out fino a n valori di *s e fa avanzare
+ * *s oltre quelli copiati, senza tenere la testa. *s è un riferimento di chi
+ * chiama, prima e dopo (alla fine può essere lo stream vuoto). Restituisce
+ * quanti valori ha copiato: meno di n solo se lo stream è finito. */
+size_t stream_fill(Stream **s, Value *out, size_t n);
+
 #endif
