@@ -34,7 +34,7 @@ struct Stream {
   Value head;
   // Stream *(*tail_fn)(void *env);
   TailFn tail_fn; /* la coda ritardata: funzione... */
-  void *env; /* ...più il suo ambiente */
+  void *env;      /* ...più il suo ambiente */
   /* Tappa 2: aggiungi qui i campi che servono alla memoizzazione. */
   Stream *result;
   /* Tappa 4: aggiungi qui il contatore dei riferimenti e quello che serve per
@@ -43,6 +43,7 @@ struct Stream {
   EnvRelease env_rel_fn;
   /* Tappa 5: aggiungi qui quello che serve a una cella per sapere se vive in
    * un'arena, e in quale. */
+  Arena *arena;
 };
 
 /* Lo stream vuoto è il puntatore NULL. */
@@ -182,7 +183,8 @@ size_t stream_live_cells(void);
 
 /* Da qui in poi le celle nuove (e i loro ambienti) nascono nell'arena a; NULL
  * torna a malloc e refcount. Restituisce l'arena attiva prima, così si può
- * ripristinare: Arena *prev = stream_set_arena(a); ... stream_set_arena(prev); */
+ * ripristinare: Arena *prev = stream_set_arena(a); ... stream_set_arena(prev);
+ */
 Arena *stream_set_arena(Arena *a);
 
 #endif

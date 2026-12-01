@@ -16,18 +16,24 @@
 
 static size_t live_cells = 0;
 
+static Arena *arena_active = NULL;
+
 static void *xmalloc(size_t size) {
-  void *ptr = malloc(size);
-  if (ptr == NULL) {
-    fprintf(stderr, "Out of memory allocation %zu bytes\n", size);
-    exit(1);
+  if (arena_active == NULL) {
+    void *ptr = malloc(size);
+    if (ptr == NULL) {
+      fprintf(stderr, "Out of memory allocation %zu bytes\n", size);
+      exit(1);
+    }
+    return ptr;
+  } else {
+    return arena_alloc(arena_active, size);
   }
-  return ptr;
 }
 
 static void *cell_malloc(size_t size) {
   void *ptr = xmalloc(size);
-  live_cells++;
+  if (arena_active == NULL) live_cells++;
   return ptr;
 }
 
@@ -43,6 +49,7 @@ Stream *cons_stream(Value head, TailFn tail_fn, void *env) {
   s->result = THE_EMPTY_STREAM;
   s->refcount = 1;
   s->env_rel_fn = NULL;
+  s->arena = arena_active;
   return s;
 }
 
@@ -62,9 +69,11 @@ Stream *stream_tail(Stream *s) {
   if (s->tail_fn == NULL) { // coda calcolata
     return s->result;
   }
+  Arena *prev = stream_set_arena(s->arena);
   Stream *result = s->tail_fn(s->env);
+  stream_set_arena(prev);
   s->result = result;
-  if (s->env_rel_fn != NULL) {
+  if (s->arena == NULL && s->env_rel_fn != NULL) {
     s->env_rel_fn(s->env);
     s->env = NULL;
   }
@@ -274,7 +283,6 @@ struct EnvScale {
 //   return x * e->fact;
 // }
 
-
 static void env_scale_rel(void *env) {
   struct EnvScale *e = (struct EnvScale *)env;
   stream_release(e->s);
@@ -286,16 +294,14 @@ static Stream *stream_scale_tail(void *env) {
   return scale_stream(stream_retain(stream_tail(e->s)), e->fact);
 }
 
-
 Stream *scale_stream(Stream *s, Value factor) {
   if (s == THE_EMPTY_STREAM) return THE_EMPTY_STREAM;
   struct EnvScale *env = xmalloc(sizeof(struct EnvScale));
   env->fact = factor;
   env->s = s;
-  return cons_stream_owning(stream_head(s) * factor, stream_scale_tail, env, env_scale_rel);
-
+  return cons_stream_owning(stream_head(s) * factor, stream_scale_tail, env,
+                            env_scale_rel);
 }
-
 
 /* -------------------------------------------------------------------------
  * Tappa 4 — chi possiede le celle (convenzione in stream.h)
@@ -312,11 +318,12 @@ Stream *cons_stream_owning(Value head, TailFn tail_fn, void *env,
   s->result = THE_EMPTY_STREAM;
   s->refcount = 1;
   s->env_rel_fn = release_env;
+  s->arena = arena_active;
   return s;
 }
 
 Stream *stream_retain(Stream *s) {
-  if (s == THE_EMPTY_STREAM) return s;
+  if (s == THE_EMPTY_STREAM || s->arena != NULL) return s;
   assert(s->refcount > 0);
   s->refcount++;
   return s;
@@ -339,7 +346,7 @@ Stream *stream_retain(Stream *s) {
 //   if (s->refcount == 0) freeCell(s);
 // }
 void stream_release(Stream *s) {
-  while (s != THE_EMPTY_STREAM) {
+  while (s != THE_EMPTY_STREAM && s->arena == NULL) {
     s->refcount--;
     if (s->refcount > 0) { // cella ancora viva
       break;
@@ -376,6 +383,7 @@ size_t stream_live_cells(void) {
  * ------------------------------------------------------------------------- */
 
 Arena *stream_set_arena(Arena *a) {
-  (void)a;
-  TODO(5);
+  Arena *prev = arena_active;
+  arena_active = a;
+  return prev;
 }
