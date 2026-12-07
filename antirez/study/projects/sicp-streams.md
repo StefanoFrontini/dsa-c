@@ -1,5 +1,5 @@
 # SICP 3.5 Streams in TypeScript e in C (percorso a tappe)  — stato: working
-Path: `sicp/streams/src/stream.ts`, `sicp/streams/src/generators.ts`, `sicp/streams/src/animation.ts`, `sicp/streams/test/`, `sicp/streams-c/` · Percorso: `sicp/streams/README.md`, `sicp/streams-c/README.md` · Ultima modifica: 2026-12-01
+Path: `sicp/streams/src/stream.ts`, `sicp/streams/src/generators.ts`, `sicp/streams/src/animation.ts`, `sicp/streams/test/`, `sicp/streams-c/` · Percorso: `sicp/streams/README.md`, `sicp/streams-c/README.md` · Ultima modifica: 2026-12-06
 
 ## Cosa fa
 Implementazione degli stream del capitolo 3.5 di SICP (edizione JS) a tappe, con le firme fissate in
@@ -14,12 +14,13 @@ npm test                             # tutte le tappe
 npm run typecheck                    # tsc --noEmit
 
 cd antirez/sicp/streams-c
-make t1                              # tappa 1 in C (t2…t5; make test per tutte)
+make t1                              # tappa 1 in C (t2…t6; make test per tutte)
+make play                            # facoltativo: tappa 6, lo stream suona (SDL3)
 ```
 
 ## Esito verifica
 - 9 tappe: 54/54 test (`npm test`), typecheck senza errori (2026-10-31).
-- Stream in C, tappa 1: 6/6 (`make t1`, ASan e UBSan puliti, 2026-11-04); tappa 2: 4/4 (`make t2`, 2026-11-07); tappe 1-3: 16/16 (`make test`, 2026-11-11); tappe 1-4: 25/25 (`make test`, 2026-11-22), e 0 leak con `leaks --atExit` su programmi che usano i costruttori e `scale_stream`; tappe 1-5: 34/34 (`make test`, 2026-12-01), 0 leak con `leaks` sia nel regime refcount sia con tutti i costruttori nell'arena.
+- Stream in C, tappa 1: 6/6 (`make t1`, ASan e UBSan puliti, 2026-11-04); tappa 2: 4/4 (`make t2`, 2026-11-07); tappe 1-3: 16/16 (`make test`, 2026-11-11); tappe 1-4: 25/25 (`make test`, 2026-11-22), e 0 leak con `leaks --atExit` su programmi che usano i costruttori e `scale_stream`; tappe 1-5: 34/34 (`make test`, 2026-12-01), 0 leak con `leaks` sia nel regime refcount sia con tutti i costruttori nell'arena; tappe 1-6: 43/43 (`make test`, 2026-12-06), 0 leak con `leaks` su `source_to_stream` e su `smooth` + `zero_crossings`, `play.c` verificata con `SDL_AUDIO_DRIVER=dummy` (88.200 campioni a SDL, 0 celle vive).
 
 ## Cosa funziona
 - Tappa 1: `cons_stream` con coda ritardata, `take` che non forza oltre l'ultimo elemento, `array_to_stream`, `integers_from`.
@@ -37,9 +38,10 @@ make t1                              # tappa 1 in C (t2…t5; make test per tutt
 - Stream in C, tappa 3: `stream_map`/`stream_map2` con un contesto `void *ctx` preso in prestito, `stream_filter` come ciclo, `add_streams`/`mul_streams` con `stream_map2`, `scale_stream` con il fattore copiato sull'heap; `fibs` implicito lineare grazie alla memo.
 - Stream in C, tappa 4: `refcount` ed `EnvRelease` nella cella, `stream_retain`/`stream_release` (un ciclo: un milione di celle a stack costante), ambiente rilasciato in `stream_tail` appena la coda è calcolata, `stream_advance` per consumare senza tenere la testa, map/map2/filter che possiedono la sorgente, `scale_stream` con un ambiente suo (`{ fact, s }`), costruttori con `cons_stream_owning(..., free)`, contatore `stream_live_cells`.
 - Stream in C, tappa 5 (`sicp/streams-c/arena.c`): un'arena con i blocchi in lista (il corrente in testa), `max_align_t data[]` come array flessibile, pezzi arrotondati con `(x + A - 1) & ~(A - 1)`, `arena_used` come contatore; le celle ricordano la loro arena (`stream_set_arena`), `stream_tail` fa nascere la coda nell'arena della cella, retain/release/`EnvRelease` non fanno niente per le celle dell'arena; `fibs` e `ones` muoiono con `arena_free`.
+- Stream in C, tappa 6: `source_to_stream` (una chiamata a `next` per elemento e solo quando serve, `src` in prestito, ambiente con `cons_stream_owning(..., free)`), `smooth` e `zero_crossings` con `stream_map2` (retain sulla coda; `zero_davanti` come cella unica che possiede un riferimento a `s`; adattatore `static` per `sign_change_detector`), `stream_fill` con `stream_advance`: un secondo di audio a blocchi di 512 con al massimo 4 celle vive. `play.c`: la callback `feed` di SDL3 tira i campioni con `stream_fill`, li converte in `float`, conta in byte e segnala la fine con `done`.
 
 ## Cosa manca
-- Stream in C: la tappa 6 da preparare (ponte verso il player).
+- Stream in C: le 8 domande della tappa 6 nel README di `sicp/streams-c/` (push e pull, "vuoto adesso" o "finito", `malloc` nella callback, thread, regime).
 - La prima bozza `sicp/streams/streams.ts` (commentata) resta come storia: `make_stream(h, t)` riceveva la coda già calcolata e andava in stack overflow.
 - `sicp/pair.ts` (commentato): esperimenti di coppia procedurale (SICP 2.1.3, es. 2.4); `pair.ts:53` `head2` restituisce `p` inesistente.
 
@@ -59,6 +61,7 @@ make t1                              # tappa 1 in C (t2…t5; make test per tutt
 - [Stream in C: map, filter e il contesto](../notes/sicp-streams.md#stream-in-c-map-filter-e-il-contesto)
 - [Stream in C: chi possiede le celle](../notes/sicp-streams.md#stream-in-c-chi-possiede-le-celle)
 - [Stream in C: i cicli e l'arena](../notes/sicp-streams.md#stream-in-c-i-cicli-e-larena)
+- [Stream in C: il ponte verso il player](../notes/sicp-streams.md#stream-in-c-il-ponte-verso-il-player)
 
 ## Prossimo passo consigliato
-**Stream in C, tappa 6**: il ponte verso il player, uno stream di campioni consumato con `stream_advance` a memoria costante.
+**Domande della tappa 6** (README di `sicp/streams-c/`), poi il **player vero**: un ring buffer di PCM come `Source`, la callback di SDL che tira con `stream_fill`, e cosa fare quando la rete non tiene il passo (README, "Dopo l'ultima tappa").

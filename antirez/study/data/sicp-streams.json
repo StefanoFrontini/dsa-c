@@ -341,6 +341,35 @@
         "pratt-alberi/arena-allocator"
       ],
       "difficulty": 3
+    },
+    {
+      "id": "sicp-streams/c-ponte-player",
+      "title": "Stream in C: il ponte verso il player",
+      "summary": "Tappa 6 in C, l'ultima: push e pull (uno stream è pull dall'inizio alla fine). source_to_stream trasforma una sorgente esterna (Source + void *src in prestito, come l'opaque di read_packet) in uno stream, un valore per elemento e solo quando serve; out sullo stack perché passa per valore, ambiente con cons_stream_owning(..., free). Value è il tipo di tutta la libreria: la sorgente si adatta; stream generici in C (void *, unione, memcpy, macro) e Stream<T> di TypeScript (riferimenti + GC). smooth e zero_crossings leggono lo stream due volte: retain tra prestito (stream_tail) e presa di possesso (stream_map2), zero_davanti come una sola cella che possiede un riferimento a s, adattatore static per sign_change_detector. Lo scorrimento degli ambienti tiene la memoria costante; stream_fill consuma a blocchi. play.c: callback pull di SDL3, byte contro campioni, double contro float, fine dello stream senza bloccare il thread audio.",
+      "turns": [],
+      "projects": [
+        "sicp-streams"
+      ],
+      "code_refs": [
+        "sicp/streams-c/stream.c",
+        "sicp/streams-c/stream.h",
+        "sicp/streams-c/play.c",
+        "sicp/streams-c/test/test_06_player.c",
+        "networking/client_http.c"
+      ],
+      "related": [
+        "sicp-streams/c-chi-possiede",
+        "sicp-streams/c-arena",
+        "sicp-streams/segnali",
+        "sicp-streams/generatori",
+        "audio/custom-io-read-packet",
+        "audio/sdl3-audiostream",
+        "audio/campionamento-float",
+        "audio/ring-buffer",
+        "memoria-c/generics-macro-void",
+        "memoria-c/refcount-retain-release"
+      ],
+      "difficulty": 3
     }
   ],
   "projects": [
@@ -349,9 +378,9 @@
       "title": "SICP 3.5 Streams in TypeScript (percorso a tappe)",
       "path": "sicp/streams/src/stream.ts, sicp/streams/src/generators.ts, sicp/streams/src/animation.ts, sicp/streams/test/, sicp/language-picture/animation.ts, sicp/streams-c/",
       "status": "working",
-      "last_modified": "2026-12-01",
+      "last_modified": "2026-12-06",
       "build": "cd sicp/streams && npm run typecheck (tsc --noEmit) → nessun errore",
-      "run": "cd sicp/streams && npm test → 54/54 (9 tappe); cd sicp/streams-c && make test → 34/34 (tappe 1-5 in C)",
+      "run": "cd sicp/streams && npm test → 54/54 (9 tappe); cd sicp/streams-c && make test → 43/43 (tappe 1-6 in C); make play (SDL3)",
       "works": [
         "tappa 1: cons_stream con coda ritardata, take che non forza oltre il necessario, array_to_stream, integers_from",
         "tappa 2: memo con flag separato, cons_stream memoizzato",
@@ -365,12 +394,13 @@
         "stream in C, tappa 2: memo dentro la cella, tail_fn messo a NULL come flag \"già calcolata\" (anche la coda vuota si memoizza), ones implicito con &ones",
         "stream in C, tappa 3: stream_map/stream_map2 con contesto void *ctx preso in prestito, stream_filter come ciclo (stack costante), add/mul_streams con stream_map2, scale_stream con il fattore copiato sull'heap, fibs implicito lineare grazie alla memo",
         "stream in C, tappa 4: refcount ed EnvRelease, stream_release iterativo, stream_advance, map/map2/filter/scale_stream che possiedono la sorgente, costruttori con cons_stream_owning(..., free); 0 leak con leaks --atExit",
-        "stream in C, tappa 5: arena (arena.c: blocchi in lista con il corrente in testa, max_align_t data[], arrotondamento con la maschera), celle con la loro arena e stream_set_arena, code nate nell'arena della cella, retain/release/EnvRelease senza effetto nell'arena; fibs e ones liberati con arena_free, 0 leak con leaks nei due regimi"
+        "stream in C, tappa 5: arena (arena.c: blocchi in lista con il corrente in testa, max_align_t data[], arrotondamento con la maschera), celle con la loro arena e stream_set_arena, code nate nell'arena della cella, retain/release/EnvRelease senza effetto nell'arena; fibs e ones liberati con arena_free, 0 leak con leaks nei due regimi",
+        "stream in C, tappa 6: source_to_stream (out sullo stack, ambiente con cons_stream_owning(..., free), src in prestito), smooth e zero_crossings con stream_map2 (retain sulla coda; zero_davanti come cella unica che possiede un riferimento a s, adattatore static per sign_change_detector), stream_fill con stream_advance; un secondo di audio a blocchi di 512 con 4 celle vive; play.c: callback feed di SDL3 (byte e campioni, conversione in float, fine dello stream); 0 leak con leaks"
       ],
       "missing": [
-        "stream in C: tappa 6 da preparare (ponte verso il player)"
+        "stream in C: le 8 domande della tappa 6 nel README (push e pull, \"vuoto adesso\" o \"finito\", malloc nella callback, thread, regime)"
       ],
-      "next_step": "Stream in C, tappa 6: il ponte verso il player (stream di campioni consumati con stream_advance a memoria costante).",
+      "next_step": "Rispondere alle domande della tappa 6 (README di sicp/streams-c), poi il player vero: un ring buffer di PCM come Source e la callback di SDL che tira con stream_fill (README, \"Dopo l'ultima tappa\").",
       "concepts": [
         "sicp-streams/thunk-eager",
         "sicp-streams/memo",
@@ -388,7 +418,8 @@
         "sicp-streams/c-memo-nella-cella",
         "sicp-streams/c-map-filter-contesto",
         "sicp-streams/c-chi-possiede",
-        "sicp-streams/c-arena"
+        "sicp-streams/c-arena",
+        "sicp-streams/c-ponte-player"
       ]
     }
   ],
@@ -1025,6 +1056,96 @@
       "concept": "sicp-streams/c-arena",
       "difficulty": 3,
       "a": "Un programma che usa ogni costruttore nell'arena, forza le code e chiama `arena_free`, compilato senza ASan e lanciato con `leaks --atExit`: deve dare 0 leak. Dopo `arena_free` la memoria dell'arena è tornata a `malloc`; un ambiente nato con `malloc` invece resta allocato (la sua `EnvRelease` non parte mai) e nessuno lo punta più, quindi `leaks` lo segnala. `stream_live_cells` conta solo le celle, e i test controllano solo `map2` e `integers_from`: una copia con `malloc` al posto di `xmalloc` in `scale_stream` passa 9/9 ma dà 101 leak. `leaks` vede solo i percorsi eseguiti, per questo servono tutti i costruttori."
+    },
+    {
+      "q": "In `source_to_stream`, perché `out` può stare sullo stack (`Value out;`) mentre l'ambiente di `integers_from` doveva stare sull'heap? Cosa costava `Value *out = xmalloc(...)`?",
+      "concept": "sicp-streams/c-ponte-player",
+      "difficulty": 2,
+      "a": "`out` serve solo durante la chiamata: `next` ci scrive il valore e `cons_stream_owning` ne riceve una **copia** (passa per valore e finisce in `s->head`), quindi nessun puntatore a `out` sopravvive al frame. In `integers_from` invece il puntatore stesso diventava l'ambiente e veniva letto più tardi, quando qualcuno forzava la coda e il frame non c'era più. Regola: lo stack va bene finché nessun puntatore alla variabile vive più del frame. Con `xmalloc` nessuno liberava il blocco: uno per elemento più uno per l'ultima chiamata, quella che restituisce `false` (1001 su 1000 valori)."
+    },
+    {
+      "q": "Se `source_to_stream` creasse la cella con `cons_stream` invece di `cons_stream_owning`, quale test se ne accorgerebbe? Come lo verifichi, e quanto costerebbe nel player?",
+      "concept": "sicp-streams/c-ponte-player",
+      "difficulty": 3,
+      "a": "Nessun test: su macOS AddressSanitizer non rileva i leak e `stream_live_cells` conta solo le celle. `cons_stream` prende in prestito l'ambiente, quindi la cella non lo rilascia mai. Si verifica con un programma che consuma la sorgente con `stream_advance`, compilato senza ASan e lanciato con `leaks --atExit`: con anche `out` sull'heap, 1000 valori davano 0 celle vive ma 2001 leak (48.016 byte), 1000 ambienti più 1001 `out`. Con `cons_stream_owning(out, ..., env, free)` 0 leak: `free` basta perché l'ambiente contiene solo `next` e `src`, e `src` è in prestito. L'ambiente si libera in due momenti: subito dopo il calcolo della coda, oppure quando la cella muore con la coda mai forzata (un `take`). Costo: `malloc` arrotonda a 16 byte, quindi 32 byte per campione, circa 1,4 MB al secondo per sorgente a 44.100 Hz; `play.c` ha tre oscillatori, circa 4 MB al secondo."
+    },
+    {
+      "q": "`Source` scrive sempre un `Value` (`double`). Serve una `source_to_stream` diversa per ogni tipo di sorgente?",
+      "concept": "sicp-streams/c-ponte-player",
+      "difficulty": 2,
+      "a": "No. `Value` è il tipo di tutta la libreria (`typedef double Value;`): map, `smooth`, `add_streams`, `stream_fill` lavorano tutti su `Value`. `Source` fissa l'uscita (`Value *out`) e lascia libero lo stato (`void *src`): è la sorgente che si adatta, convertendo i suoi dati dentro `next` (`osc_next` in `play.c` calcola un seno da fase e frequenza). È lo schema di `read_packet`: FFmpeg fissa il tipo del buffer (`uint8_t *buf`), l'`opaque` è tuo."
+    },
+    {
+      "q": "Quattro modi di fare stream generici in C. A quale somiglia `Stream<T>` di TypeScript a runtime, e perché lì non costa niente in più?",
+      "concept": "sicp-streams/c-ponte-player",
+      "difficulty": 3,
+      "a": "1) `void *` come valore (ogni elemento è un puntatore: chi alloca e chi libera ogni valore?); 2) unione con etichetta, come gli oggetti di `toyforth` (elenco **chiuso** di tipi, cella grande quanto il tipo più grande); 3) dimensione dell'elemento più `memcpy`, come `qsort` (la testa non ha più un tipo fisso); 4) macro che generano il codice per ogni tipo, come i template del C++. TypeScript a runtime somiglia alla **1**: i tipi sono cancellati, un solo codice per ogni `T` perché ogni valore occupa una parola, un riferimento a un oggetto sull'heap (o un intero piccolo dentro la parola, gli Smi di V8). `stream_map` copia il **riferimento**, non i byte (la copia byte per byte è la strada 3). L'etichetta a runtime esiste (`typeof`, il bit degli Smi, la map di ogni oggetto), ma viene da JavaScript, non da TypeScript, e il codice generico non la guarda; un'unione chiusa non permetterebbe `Stream<Picture>` con un tipo che l'autore della libreria non conosceva. I costi della strada 1 ci sono: l'allocazione avviene quando il valore nasce, e la liberazione la fa il garbage collector, che in C non c'è."
+    },
+    {
+      "q": "Si può tenere `Value` e mettere in testa un `Picture *` convertito? Cosa costerebbe, e quale pezzo della tappa 4 non basterebbe più?",
+      "concept": "sicp-streams/c-ponte-player",
+      "difficulty": 3,
+      "a": "`(double)p` non compila: si passa per `uintptr_t` e poi a `double`, e il numero torna indietro intatto solo perché gli indirizzi stanno in meno di 53 bit (la mantissa), per caso e non per contratto. La versione seria è il **NaN-boxing** (SpiderMonkey, JavaScriptCore): il puntatore nei bit liberi di un `double` NaN, che fanno anche da etichetta. Il refcount della tappa 4 libera la coda e l'ambiente della cella, non la testa: servirebbe una funzione che rilascia le teste, sul modello di `env_rel_fn`. Se la stessa testa può stare in più celle (per esempio una map con una funzione che restituisce il suo argomento), ogni cella che fa `free` la libera una volta di troppo: anche il `Picture` ha bisogno di un suo refcount, o di copie. E `stream_fill` copia le teste in `out[]` mentre le celle muoiono: senza un retain quei puntatori restano pendenti."
+    },
+    {
+      "q": "In `smooth`, perché serve `stream_retain(stream_tail(s))`? `stream_map2` non prende già possesso dei due stream?",
+      "concept": "sicp-streams/c-ponte-player",
+      "difficulty": 3,
+      "a": "Prendere possesso non è fare un retain: `stream_map2` non aggiunge riferimenti, si prende quelli che chi chiama già possiede e li rilascerà quando il suo ambiente muore (`env_map2_rel`). `stream_tail` invece **presta**: la coda T appartiene alla memo di `s` (`s->result`, refcount 1). Con il retain T ha 2 riferimenti (memo e `map2`); quando l'ambiente di `map2` muore rilascia `s`, che muore e rilascia la sua memo (T a 1), poi rilascia T (a 0): muore una volta sola. Senza il retain T ha due proprietari e un solo riferimento: verificato, `heap-use-after-free` in `stream_tail` e crash del test \"smooth: la media di due campioni consecutivi\". Regola: tra un prestito (`stream_tail`) e una presa di possesso (`stream_map2`) ci vuole un `stream_retain`, lo stesso di `stream_map_tail2` e `stream_filter_tail` nella tappa 4."
+    },
+    {
+      "q": "In `smooth` il retain va sulla coda ma non su `s`, il primo argomento di `stream_map2`. Perché?",
+      "concept": "sicp-streams/c-ponte-player",
+      "difficulty": 2,
+      "a": "Perché `smooth` prende possesso di `s` (`stream.h`: \"Prende possesso di s\"): chi la chiama le cede il suo riferimento, e `smooth` lo passa a `stream_map2`, che ne diventa proprietaria. Un riferimento entra e uno esce, senza retain. Il retain serve solo quando lo stesso stream deve avere un proprietario in più, come la coda, che è già della memo di `s`."
+    },
+    {
+      "q": "`stream_map2` non fa retain, ma `stream_map_tail2` sì: perché? Segui il refcount di `Ta`, la coda di `a`, e spiega cosa c'entra con la memoria costante.",
+      "concept": "sicp-streams/c-ponte-player",
+      "difficulty": 3,
+      "a": "`stream_map_tail2` è la funzione di coda e, quando gira, è **chiamante** di `stream_map2`, come `smooth`: stessa regola, retain fra prestito e presa di possesso. Il retain va sulle code (`Ta`, `Tb`), non su `e->a`. Dopo il retain `Ta` vale 2 (memo di `a` e ambiente della nuova cella); poi `stream_tail` rilascia il vecchio ambiente: `a` scende e, se nessun altro la tiene, muore e rilascia la sua memo, `Ta` a 1. L'unico proprietario è l'ambiente della nuova cella (non `stream_map2`, una funzione già tornata). È lo **scorrimento**: ogni stage tiene solo la sua posizione corrente, le celle dietro al consumatore muoiono man mano, e dopo 44.100 campioni le celle vive sono le stesse di dopo 512 (4, misurate)."
+    },
+    {
+      "q": "Se `stream_tail` non rilasciasse l'ambiente subito dopo aver calcolato la coda, cosa succederebbe nel test dell'audio (sorgente → `smooth` → `scale_stream`, blocchi da 512)?",
+      "concept": "sicp-streams/c-ponte-player",
+      "difficulty": 3,
+      "a": "Misurato su una copia: il massimo di celle vive passa da 4 a 88.199, e restano tutte fino alla fine. Ogni ambiente trattiene le celle dello stage **a monte**: quello di `smooth` (`map2`) tiene `a` e `b`, cioè le celle della sorgente (44.100); quello di `scale_stream` tiene le celle di `smooth` (44.099). Le celle di `scale_stream` invece muoiono: nessun ambiente le tiene (è l'ultimo stage, il consumatore le rilascia con `stream_advance`), e `stream_release` di una cella con la coda calcolata rilascia `result`, non l'ambiente. In più restano 88.199 ambienti, che `stream_live_cells` non conta e solo `leaks` vede."
+    },
+    {
+      "q": "`sign_change_detector` ha due parametri, ma `stream_map2` vuole una `MapFn2` con `ctx`. Si cambia la firma?",
+      "concept": "sicp-streams/c-ponte-player",
+      "difficulty": 2,
+      "a": "No: le firme di `stream.h` sono fisse e il test chiama `sign_change_detector(1, -1)` con due argomenti. `average` di `smooth` era una `static` scritta apposta, con la firma scelta uguale a `MapFn2`; qui serve un **adattatore** `static` con la firma di `MapFn2` che ignora `ctx` e passa il lavoro a `sign_change_detector`. Senza, clang dà `incompatible function pointer types passing 'Value (Value, Value)' ... to parameter of type 'MapFn2'`. È lo schema di `read_packet`: FFmpeg vuole la sua firma, l'adattatore chiama il tuo codice."
+    },
+    {
+      "q": "Come si costruisce \"0 seguito da `s`\" per `zero_crossings`? Quante celle `zero_davanti` nascono in tutto? Cosa succedeva con la coda che richiamava `zero_crossings`?",
+      "concept": "sicp-streams/c-ponte-player",
+      "difficulty": 3,
+      "a": "Una cella con testa 0 (`cons_stream_owning`) il cui ambiente tiene `s` e la cui coda restituisce `stream_retain(e->s)`: \"0, x0, x1, ...\" accoppiato con \"x0, x1, ...\" dà `sign_change_detector(x0, 0)`, `(x1, x0)`, ... e lo stesso numero di elementi di `s`. Ne nasce **una** in tutto: a percorrere i due stream ci pensa già `stream_map2`. Con la forma di `smooth` (`s` e la sua coda) gli elementi sono uno in meno e il secondo argomento è il campione **successivo**, non il precedente. Con la coda `zero_crossings(stream_retain(e->s))` il secondo stream diventa \"0, z0, z1, ...\" (i risultati usati come campioni precedenti): sull'esempio del libro, all'indice 7 il campione è -3 e il \"precedente\" è z6 = 0, quindi -1 invece di 0; sul seno del test 55 passaggi invece di 7."
+    },
+    {
+      "q": "In `zero_crossings`, quanti riferimenti a `s` servono e dove va il retain? Cosa succede senza?",
+      "concept": "sicp-streams/c-ponte-player",
+      "difficulty": 3,
+      "a": "Due proprietari, il primo argomento di `stream_map2` e l'ambiente di `zero_davanti`, e un solo riferimento ricevuto: il retain va in `zero_crossings`, quando `s` entra nell'ambiente (`env->s = stream_retain(s)`), e la cella si crea con `cons_stream_owning(..., env_zero_rel)`, che rilascia `s` e fa `free`. \"`stream_map2` rilascia `s` per contratto\" è vero solo per il **suo** riferimento. La coda restituisce un riferimento nuovo e subito dopo `stream_tail` rilascia l'ambiente: un passaggio netto dall'ambiente alla memo; se la coda non viene mai forzata, `env_zero_rel` rilascia `s` quando la cella muore. Senza il retain (verificato): forzando la prima coda, la coda di Z fa +1 su `x0` e `env_zero_rel` -1, `stream_map_tail2` +1 per `M1.b`, poi l'ambiente di `M0` rilascia `a` = `x0` (-1) e Z, che muore e rilascia la memo `x0` (-1): `x0` è liberata mentre `M1.b` la tiene, e al passo dopo `heap-use-after-free` in `stream_tail`. `env_zero_rel` rilasciava un riferimento che nessuno le aveva dato. Con il retain: seno di 44.100 campioni in `smooth` e `zero_crossings`, 140 passaggi, 0 leak con `leaks`."
+    },
+    {
+      "q": "Subito dopo che `stream_map_tail2` ha forzato la coda di `zero_davanti` (Z) e creato `M1`, chi tiene un riferimento a `x0`, la prima cella di `s`?",
+      "concept": "sicp-streams/c-ponte-player",
+      "difficulty": 3,
+      "a": "Tre: `M0.a` (il riferimento ricevuto da `stream_map2` all'inizio), la memo di Z (la sua coda calcolata) e `M1.b` (il retain di `stream_map_tail2`). Poi `stream_tail` rilascia l'ambiente di `M0`: `M0.a` scende, e Z, che teneva solo `M0.b`, muore e rilascia la sua memo. Resta solo `M1.b`. Da lì `M1`, `M2`, ... confrontano `s` con se stesso una cella più indietro: \"0 seguito da `s`\" costa una cella in tutto."
+    },
+    {
+      "q": "Nella callback `feed` di `play.c`: in che unità sono `additional_amount` e l'ultimo argomento di `SDL_PutAudioStreamData`? Perché non si possono passare i `Value` così come sono?",
+      "concept": "sicp-streams/c-ponte-player",
+      "difficulty": 2,
+      "a": "Tutti e due in **byte**, mentre `stream_fill` conta campioni: con `SDL_AUDIO_F32` un campione è `sizeof(float)` = 4 byte, quindi servono `additional_amount / 4` campioni e si passano `got * sizeof(float)` byte. Passando `got` come byte SDL riceveva un quarto dei dati (misurato: 88.064 byte = 22.016 campioni su 88.200, i primi 128 di ogni blocco da 512, mentre lo stream era già andato avanti): audio a singhiozzo. `Value` è un `double` da 8 byte: letti come `float`, i byte di 0,5 (`0x3FE0000000000000`) danno 0 e 1,75, oltre 1, quindi un ronzio a tutto volume. Si convertono in un array di `float`, solo i primi `got` (oltre, `out[]` non l'ha scritto `stream_fill`)."
+    },
+    {
+      "q": "In `feed`, come capisci che lo stream è finito e quando imposti `done`? Cosa succedeva con il primo tentativo, e come si prova `play.c` senza suonare?",
+      "concept": "sicp-streams/c-ponte-player",
+      "difficulty": 3,
+      "a": "Lo stream è finito quando `stream_fill` restituisce meno di `n` e lascia `*s` vuoto. Prima si danno i campioni a SDL, poi si decide che è finita: altrimenti si perdono gli ultimi 136 campioni (88.200 = 172 × 512 + 136), o un blocco intero se lo stream finisce a fine blocco. Serve anche il caso `got == 0`, perché SDL può richiamare `feed` dopo la fine. Il primo tentativo controllava `if (p->done)` per scrivere `done`: non lo scriveva mai, il `main` aspettava per sempre, e a stream finito `stream_fill` restituiva 0, `total` non cresceva e il `while` girava per sempre **sul thread audio** (`sample` lo trovava in `feed` → `stream_fill`). Non si fermava nemmeno con `kill`: SDL intercetta SIGINT e SIGTERM per trasformarli in un evento di uscita, quindi serviva `kill -9`. Prova silenziosa: `SDL_AUDIO_DRIVER=dummy make play`, deve finire da solo in circa 2,6 secondi con `fine: 88200 campioni per oscillatore, 0 celle vive` (352.800 byte passati a SDL)."
     }
   ]
 }

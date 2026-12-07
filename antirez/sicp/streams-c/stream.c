@@ -392,27 +392,83 @@ Arena *stream_set_arena(Arena *a) {
  * Tappa 6 — il ponte verso il player (convenzione in stream.h)
  * ------------------------------------------------------------------------- */
 
+/** Il ponte inverso: uno stream (memoizzato) che chiede a `g` ogni valore una
+ * volta sola. */
+struct EnvSourceStream {
+  void *src;
+  Source next;
+};
+
+static Stream *source_stream_tail(void *env) {
+  struct EnvSourceStream *e = (struct EnvSourceStream *)env;
+  return source_to_stream(e->next, e->src);
+}
+
 Stream *source_to_stream(Source next, void *src) {
-  (void)next, (void)src;
-  TODO(6);
+  Value out = 0;
+  bool res = next(src, &out);
+  if (res == false) return THE_EMPTY_STREAM;
+  struct EnvSourceStream *env = xmalloc(sizeof(struct EnvSourceStream));
+  env->src = src;
+  env->next = next;
+  return cons_stream_owning(out, source_stream_tail, env, free);
+}
+
+static Value average(Value a, Value b, void *ctx) {
+  (void)ctx;
+  return (a + b) / 2;
 }
 
 Stream *smooth(Stream *s) {
-  (void)s;
-  TODO(6);
+  if (s == THE_EMPTY_STREAM) return THE_EMPTY_STREAM;
+  return stream_map2(average, NULL, s, stream_retain(stream_tail(s)));
+}
+static Value sign(Value current, Value previous, void *ctx) {
+  (void)ctx;
+  return sign_change_detector(current, previous);
 }
 
 Value sign_change_detector(Value current, Value previous) {
-  (void)current, (void)previous;
-  TODO(6);
+  if (previous < 0 && current >= 0)
+    return 1;
+  else if (previous >= 0 && current < 0)
+    return -1;
+  else
+    return 0;
+}
+
+struct ZeroEnv {
+  Stream *s;
+};
+
+static void env_zero_rel(void *env) {
+  struct ZeroEnv *e = (struct ZeroEnv *)env;
+  stream_release(e->s);
+  free(e);
+}
+
+
+static Stream *zero_crossings_tail(void *env) {
+  struct ZeroEnv *e = (struct ZeroEnv *)env;
+  return stream_retain(e->s);
 }
 
 Stream *zero_crossings(Stream *s) {
-  (void)s;
-  TODO(6);
+  if (s == THE_EMPTY_STREAM) return THE_EMPTY_STREAM;
+
+  struct ZeroEnv *env = xmalloc(sizeof(struct ZeroEnv));
+  env->s = stream_retain(s);
+  return stream_map2(
+      sign, NULL, s,
+      cons_stream_owning(0, zero_crossings_tail, env, env_zero_rel));
 }
 
 size_t stream_fill(Stream **s, Value *out, size_t n) {
-  (void)s, (void)out, (void)n;
-  TODO(6);
+  size_t i = 0;
+  for (; i < n; i++) {
+    if (*s == THE_EMPTY_STREAM) break;
+    out[i] = stream_head(*s);
+    *s = stream_advance(*s);
+  }
+  return i;
 }
