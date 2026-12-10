@@ -345,7 +345,7 @@
     {
       "id": "sicp-streams/c-ponte-player",
       "title": "Stream in C: il ponte verso il player",
-      "summary": "Tappa 6 in C, l'ultima: push e pull (uno stream è pull dall'inizio alla fine). source_to_stream trasforma una sorgente esterna (Source + void *src in prestito, come l'opaque di read_packet) in uno stream, un valore per elemento e solo quando serve; out sullo stack perché passa per valore, ambiente con cons_stream_owning(..., free). Value è il tipo di tutta la libreria: la sorgente si adatta; stream generici in C (void *, unione, memcpy, macro) e Stream<T> di TypeScript (riferimenti + GC). smooth e zero_crossings leggono lo stream due volte: retain tra prestito (stream_tail) e presa di possesso (stream_map2), zero_davanti come una sola cella che possiede un riferimento a s, adattatore static per sign_change_detector. Lo scorrimento degli ambienti tiene la memoria costante; stream_fill consuma a blocchi. play.c: callback pull di SDL3, byte contro campioni, double contro float, fine dello stream senza bloccare il thread audio.",
+      "summary": "Tappa 6 in C, l'ultima: push e pull (uno stream è pull dall'inizio alla fine). source_to_stream trasforma una sorgente esterna (Source + void *src in prestito, come l'opaque di read_packet) in uno stream, un valore per elemento e solo quando serve; out sullo stack perché passa per valore, ambiente con cons_stream_owning(..., free). Value è il tipo di tutta la libreria: la sorgente si adatta; stream generici in C (void *, unione, memcpy, macro) e Stream<T> di TypeScript (riferimenti + GC). smooth e zero_crossings leggono lo stream due volte: retain tra prestito (stream_tail) e presa di possesso (stream_map2), zero_davanti come una sola cella che possiede un riferimento a s, adattatore static per sign_change_detector. Lo scorrimento degli ambienti tiene la memoria costante; stream_fill consuma a blocchi. play.c: callback pull di SDL3, byte contro campioni, double contro float, fine dello stream senza bloccare il thread audio. Le domande della tappa: le quattro frecce di client_http.c (push e pull, chi decide, quale buffer), lo stream sulla freccia 3 con un ring buffer di PCM come sorgente, l'anticipo di uno (k + 1 chiamate a next), \"vuoto adesso\" o \"finito\", atomico o mutex o niente condivisione (live_cells, arena_active, la memo), arena per callback contro refcount, 12 malloc per campione e un pool preallocato per il thread audio.",
       "turns": [],
       "projects": [
         "sicp-streams"
@@ -355,7 +355,8 @@
         "sicp/streams-c/stream.h",
         "sicp/streams-c/play.c",
         "sicp/streams-c/test/test_06_player.c",
-        "networking/client_http.c"
+        "networking/client_http.c",
+        "sicp/streams/src/generators.ts"
       ],
       "related": [
         "sicp-streams/c-chi-possiede",
@@ -378,7 +379,7 @@
       "title": "SICP 3.5 Streams in TypeScript (percorso a tappe)",
       "path": "sicp/streams/src/stream.ts, sicp/streams/src/generators.ts, sicp/streams/src/animation.ts, sicp/streams/test/, sicp/language-picture/animation.ts, sicp/streams-c/",
       "status": "working",
-      "last_modified": "2026-12-06",
+      "last_modified": "2026-12-10",
       "build": "cd sicp/streams && npm run typecheck (tsc --noEmit) → nessun errore",
       "run": "cd sicp/streams && npm test → 54/54 (9 tappe); cd sicp/streams-c && make test → 43/43 (tappe 1-6 in C); make play (SDL3)",
       "works": [
@@ -397,10 +398,8 @@
         "stream in C, tappa 5: arena (arena.c: blocchi in lista con il corrente in testa, max_align_t data[], arrotondamento con la maschera), celle con la loro arena e stream_set_arena, code nate nell'arena della cella, retain/release/EnvRelease senza effetto nell'arena; fibs e ones liberati con arena_free, 0 leak con leaks nei due regimi",
         "stream in C, tappa 6: source_to_stream (out sullo stack, ambiente con cons_stream_owning(..., free), src in prestito), smooth e zero_crossings con stream_map2 (retain sulla coda; zero_davanti come cella unica che possiede un riferimento a s, adattatore static per sign_change_detector), stream_fill con stream_advance; un secondo di audio a blocchi di 512 con 4 celle vive; play.c: callback feed di SDL3 (byte e campioni, conversione in float, fine dello stream); 0 leak con leaks"
       ],
-      "missing": [
-        "stream in C: le 8 domande della tappa 6 nel README (push e pull, \"vuoto adesso\" o \"finito\", malloc nella callback, thread, regime)"
-      ],
-      "next_step": "Rispondere alle domande della tappa 6 (README di sicp/streams-c), poi il player vero: un ring buffer di PCM come Source e la callback di SDL che tira con stream_fill (README, \"Dopo l'ultima tappa\").",
+      "missing": [],
+      "next_step": "Il player vero: un ring buffer di PCM (un produttore, un consumatore, due atomici) come Source, la callback di SDL che tira con stream_fill senza chiedere più dei campioni disponibili e mette zeri quando la rete non tiene il passo, celle da un pool preallocato (README di sicp/streams-c, \"Dopo l'ultima tappa\").",
       "concepts": [
         "sicp-streams/thunk-eager",
         "sicp-streams/memo",
@@ -1146,6 +1145,78 @@
       "concept": "sicp-streams/c-ponte-player",
       "difficulty": 3,
       "a": "Lo stream è finito quando `stream_fill` restituisce meno di `n` e lascia `*s` vuoto. Prima si danno i campioni a SDL, poi si decide che è finita: altrimenti si perdono gli ultimi 136 campioni (88.200 = 172 × 512 + 136), o un blocco intero se lo stream finisce a fine blocco. Serve anche il caso `got == 0`, perché SDL può richiamare `feed` dopo la fine. Il primo tentativo controllava `if (p->done)` per scrivere `done`: non lo scriveva mai, il `main` aspettava per sempre, e a stream finito `stream_fill` restituiva 0, `total` non cresceva e il `while` girava per sempre **sul thread audio** (`sample` lo trovava in `feed` → `stream_fill`). Non si fermava nemmeno con `kill`: SDL intercetta SIGINT e SIGTERM per trasformarli in un evento di uscita, quindi serviva `kill -9`. Prova silenziosa: `SDL_AUDIO_DRIVER=dummy make play`, deve finire da solo in circa 2,6 secondi con `fine: 88200 campioni per oscillatore, 0 celle vive` (352.800 byte passati a SDL)."
+    },
+    {
+      "q": "In `client_http.c`, per ognuna delle quattro frecce rete → ring buffer → FFmpeg → coda di SDL → casse: push o pull, chi decide quando, in quale thread, dove sta il buffer e chi lo possiede?",
+      "concept": "sicp-streams/c-ponte-player",
+      "difficulty": 2,
+      "a": "1) **Rete → ring buffer: push**, nel thread di rete (`get_data`, `networking/client_http.c:759`). Il freno (`available > THRESHOLD`, `:774`) agisce solo all'inizio di un giro: durante `fetch` la rete accoda un byte alla volta (`:579-581`) e `enqueueAudioBuffer` (`:132`) non controlla mai se il buffer è pieno; 15 MB sono una promessa sul bitrate, non un controllo. Il ring buffer sta in `ctx`, che `main` alloca e libera dopo i `pthread_join` (`:1028`): lo possiede `main`, i due thread lo usano **in prestito** (il mutex regola l'accesso, non la proprietà). 2) **Ring buffer → FFmpeg: pull**, nel thread di decodifica (`decode`, avviato come `audio_thread` a `:1013`: il nome inganna). Due livelli: il ciclo chiama `av_read_frame` (che fa solo il demuxing) quando la coda di SDL è ≤ `SDLBUFFER`; `av_read_frame` chiama `read_packet` solo se nel buffer AVIO da 4096 byte (`av_malloc`, `:825`, consegnato a FFmpeg con `avio_alloc_context`) mancano byte. `read_packet` non ha soglie: esce appena c'è almeno un byte (`:346`). 3) **FFmpeg → SDL: push**, sempre nel thread di decodifica, con `SDL_PutAudioStreamData`; il freno è un polling (`SDL_GetAudioStreamQueued > SDLBUFFER` → `SDL_Delay(100)`, `:912-913`). La coda di `SDL_AudioStream` è di SDL e cresce a richiesta: `SDLBUFFER` (3 s = 352.800 × 3 byte) è un limite che il produttore si dà da solo. `pcm_buffer` non è un buffer fra i due: serve solo a intrecciare L/R ed è sovrascritto a ogni frame (`pcm_idx = 0`, `:942`). 4) **SDL → casse: pull**, nel thread audio che SDL crea aprendo il dispositivo (non si vede in `client_http.c`); a decidere il ritmo è **l'orologio del dispositivo**: 44.100 campioni al secondo, né più né meno. In `client_http.c` `SDL_OpenAudioDeviceStream` riceve `NULL, NULL` (`:899-900`): niente callback, quindi la freccia 3 resta push."
+    },
+    {
+      "q": "Perché tra un push e un pull c'è sempre un buffer? Cosa può fare un produttore che ha in mano un dato che nessuno vuole adesso?",
+      "concept": "sicp-streams/c-ponte-player",
+      "difficulty": 2,
+      "a": "Perché i due lati decidono **ognuno da solo** il proprio \"quando\": la rete arriva a raffiche (decide il server e TCP), le casse consumano a ritmo fisso (decide l'orologio del dispositivo). Il produttore con un dato che nessuno vuole ha tre possibilità: **buttarlo**, **aspettare** (backpressure: è la rete sopra soglia, `client_http.c:774`, o la decodifica con `SDL_Delay`) o **accumularlo** da qualche parte: quel posto è il buffer. Anche aspettare vuol dire tenerlo in mano, cioè un buffer di uno. Il lato che non può aspettare è il dispositivo audio: se la coda è vuota suona silenzio (o un clic)."
+    },
+    {
+      "q": "Nel player vero, dove metti uno stream e cosa è la sua `Source`? Perché `next` non può chiamare `av_read_frame` e decodificare?",
+      "concept": "sicp-streams/c-ponte-player",
+      "difficulty": 3,
+      "a": "Sulla freccia 3: con una callback (come `feed` in `play.c`) è SDL a tirare, e lo stream tira dalla sua sorgente. La sorgente non può essere il buffer AVIO da 4096 byte (byte **compressi**: `next` deve dare un `Value`, un campione pronto). E `next` non può decodificare: girerebbe nel thread audio di SDL, e con il ring buffer di rete vuoto `read_packet` si fermerebbe su `pthread_cond_wait` (`client_http.c:350`): il thread audio bloccato, il dispositivo senza dati, silenzio e scatti. C'è anche un problema di granularità: un `AVFrame` AAC porta 1024 campioni per canale (a volte nessuno, `EAGAIN`), `next` ne dà uno per chiamata. Quindi: decodifica nel thread di decodifica (l'unico che può aspettare la rete), che fa push dei campioni in un **ring buffer di PCM**; la `Source` legge da lì. È lo schema di \"Dopo l'ultima tappa\" nel README."
+    },
+    {
+      "q": "Uno in anticipo: dopo `stream_fill` di 512 campioni su uno stream appena creato, la sorgente è stata chiamata 513 volte. Perché? Succedeva con `gen_to_stream`? È un problema per il player, e come se ne tiene conto? E con `smooth` in mezzo?",
+      "concept": "sicp-streams/c-ponte-player",
+      "difficulty": 3,
+      "a": "`source_to_stream` chiama `next` **subito**, per la testa della cella che crea; ogni `stream_advance` forza la coda e quindi crea la cella successiva. Invariante: dopo aver consumato *k* campioni `next` è stata chiamata *k + 1* volte; lo stream ha sempre un campione **in mano** (la testa della cella corrente), già tolto dalla sorgente e non ancora consegnato. `gen_to_stream` (`sicp/streams/src/generators.ts:99-103`) fa lo stesso: `g.next()` prima di `cons_stream`. Verificato con una sorgente che conta: stream nato con 512 campioni + `stream_fill(512)` → 513 chiamate, l'ultima trova il buffer vuoto e lo stream **finisce**; stream già vivo + 512 campioni nuovi + `stream_fill(512)` → 512 chiamate, nessun `false`, buffer a 0 e lo stream ancora vivo. Il ritardo (1/44.100 s) non conta: conta che la chiamata in più può trovare il buffer vuoto. Due regole: creare la catena solo quando la sorgente ha almeno tanti campioni quanto il suo anticipo, e in `feed` non chiedere mai più dei campioni disponibili A. `smooth` appena creato ha già chiamato `next` due volte (gli serve la testa di `s` e della sua coda) e con un solo campione nasce vuoto; ma l'anticipo si paga solo alla nascita: misurato su `zero_crossings(smooth(...))`, con 512 disponibili `fill(512)` fa 512 chiamate e resta vivo, `fill(513)` lo fa finire. Il massimo resta A, non A − 2."
+    },
+    {
+      "q": "Una sorgente, due lettori: `smooth` e `zero_crossings` leggono il loro stream due volte, ma la sorgente dà ogni campione una volta sola. Cosa lo garantisce? Cosa succederebbe con un generatore senza memo?",
+      "concept": "sicp-streams/c-ponte-player",
+      "difficulty": 2,
+      "a": "La **memo**: `stream_tail` (`sicp/streams-c/stream.c:64`) la seconda volta trova `tail_fn == NULL` e restituisce `result` senza richiamare `tail_fn`; la cella che `smooth` legge come `stream_tail(s)` è la stessa che al passo dopo legge come `s`. Su un generatore, leggere \"due volte\" vuol dire due `next()`: con 1…6 si mediano (1,2), (3,4), (5,6) → 1,5 3,5 5,5 invece di 1,5 2,5 3,5 4,5 5,5: metà dei campioni e un segnale sbagliato. Il costo in memoria è costante: grazie allo scorrimento restano vive la cella corrente della sorgente e la successiva, non tutta la storia. Su un generatore la versione corretta si ricorda il campione precedente in una variabile: una memo di un elemento scritta a mano."
+    },
+    {
+      "q": "\"Vuoto adesso\" o \"finito\"? Se la rete rallenta e `next` restituisce `false`, cosa succede? Come risolve `read_packet`? La callback audio può fare lo stesso? Chi controlla, e cosa suona se i campioni non bastano?",
+      "concept": "sicp-streams/c-ponte-player",
+      "difficulty": 3,
+      "a": "Con `false` `source_to_stream` restituisce `THE_EMPTY_STREAM`: lo stream è **finito per sempre** (le celle non cambiano più, nessuno chiamerà più `next` quando i dati arrivano), `feed` imposta `done` e il player si ferma. Nessun errore, nessun crash: \"rete lenta\" e \"canzone finita\" diventano indistinguibili. `read_packet` (`networking/client_http.c:339-351`) esprime \"vuoto adesso\" **bloccandosi** su `pthread_cond_wait`, e \"finito\" (`AVERROR_EOF`) non lo dice mai: per una radio non arriva. Può farlo perché gira nel thread di decodifica; la callback audio non può aspettare. Quindi controlla `feed`: guarda quanti campioni ha il ring buffer di PCM, chiede a `stream_fill` al massimo quelli, e il resto lo riempie di **zeri** (silenzio = ampiezza 0, non una frequenza). Quando non può bloccarsi, FFmpeg usa tre risposte: `avcodec_receive_frame` (`client_http.c:928`) dà un frame, `AVERROR(EAGAIN)` (non ora) o `AVERROR_EOF` (finito); una `Source` con `bool` ne ha solo due."
+    },
+    {
+      "q": "`pthread_cond_wait` e `SDL_Delay(100)`: quale tiene occupato il core? Che differenza c'è fra i due?",
+      "concept": "sicp-streams/c-ponte-player",
+      "difficulty": 2,
+      "a": "Nessuno dei due: anche `SDL_Delay` mette il thread a dormire (su macOS finisce in `nanosleep`), non è un ciclo attivo come `while (!done);`. La differenza è chi lo sveglia: con `pthread_cond_wait` un **evento** (il `pthread_cond_signal` di un altro thread), con `SDL_Delay` l'**orologio**: ogni 100 ms il thread si sveglia, guarda e magari si riaddormenta (polling). In `client_http.c` 100 ms di ritardo sono innocui davanti a 3 secondi di coda. Il `main` di `play.c` usa lo stesso polling: `while (!atomic_load(&p.done)) SDL_Delay(10);`."
+    },
+    {
+      "q": "In `play.c` lo stream lo usa il thread audio di SDL, ma `live_cells`, `arena_active` e i refcount non sono atomici. Perché qui va bene? Quando smetterebbe di andare bene?",
+      "concept": "sicp-streams/c-ponte-player",
+      "difficulty": 3,
+      "a": "Va bene perché in ogni fase le celle le tocca **un solo thread**: costruzione nel `main` (`sicp/streams-c/play.c:88-93`, dove `source_to_stream` chiama già `osc_next`), riproduzione nel thread audio, `stream_release` finale nel `main`. I passaggi di mano sono `SDL_ResumeAudioStreamDevice` (da lì parte la callback; `SDL_OpenAudioDeviceStream` apre il dispositivo in pausa) e `SDL_DestroyAudioStream` (come un `pthread_join`), e devono **sincronizzare**, non solo venire dopo nel tempo: le scritture fatte prima del passaggio sono garantite visibili dopo grazie alla coppia release/acquire dentro SDL. Smette di andare bene: (1) il `main` stampa `stream_live_cells()` durante la riproduzione → data race su `live_cells` (letto e scritto insieme): un atomico basta. (2) Due thread con due stream separati → race su `live_cells` (globale: due `++` possono perdere un incremento) e soprattutto su `arena_active` (`stream.c:19`): `stream_tail` lo imposta all'arena della cella (`stream.c:72-74`), quindi un thread sposta le celle dell'altro dentro o fuori dalla sua arena. Un atomico **non** risolve: toglie l'UB, ma ogni thread legge il valore scritto dall'altro. È un dato di ciascun thread messo in una variabile di tutti: serve una copia per thread (`_Thread_local`). (3) Lo stesso stream letto da due thread → la memo di `stream_tail` è una sequenza controlla (`tail_fn == NULL`?) → calcola → scrivi: due thread passano insieme il controllo, `next` viene chiamata due volte (un campione sparisce), un `result` si perde (leak) e `env_rel_fn` viene chiamato due volte (double free). Refcount atomico non basta: serve un mutex sulla memo."
+    },
+    {
+      "q": "Atomico o mutex: come scegli? Come si rilascia un refcount atomico? E il ring buffer di PCM fra decodifica e thread audio?",
+      "concept": "sicp-streams/c-ponte-player",
+      "difficulty": 3,
+      "a": "Tre domande. Il dato è di un solo thread anche se è globale? Allora **non condividerlo** (una copia per thread, o passaggio di proprietà con messaggi, come negli attori). L'invariante sta in **una variabile** e l'operazione è **una sola** (leggi, scrivi, incrementa, confronta-e-scambia)? **Atomico**: `done`, `live_cells`, refcount. L'invariante lega più variabili, o c'è una sequenza controlla → decidi → scrivi, o bisogna **aspettare** che qualcosa cambi? **Mutex** (+ condition variable): la memo, il ring buffer di `client_http.c`. In più: il thread audio non aspetta per un tempo imprevedibile; un lock breve e limitato si accetta (SDL stesso protegge la coda di `SDL_AudioStream` con un lock, `SDL_LockAudioStream`), un lock tenuto mentre si aspetta la rete no. Refcount: `atomic_fetch_sub` restituisce il **vecchio** valore, e libera solo chi riceve 1. Con decremento e poi `if (refcount == 0)` separati: refcount 2, A → 1, B → 0, A legge 0 e libera, B legge 0 e libera: double free. Ring buffer di PCM con un produttore e un consumatore: bastano due atomici, non perché sia \"un oggetto solo\" (`data[]` non è atomico) ma perché `head` ha un solo scrittore (la decodifica) e `tail` un solo scrittore (il thread audio), e l'ordine protegge i dati: il produttore scrive `data[head]` e **poi** pubblica `head` (release); il consumatore legge `head` (acquire) e poi i dati. Nessuno dei due aspetta mai."
+    },
+    {
+      "q": "Il regime: e se ogni chiamata di `feed` usasse un'arena sua, liberata al ritorno, come `RM_PoolAlloc` in Redis? E un'arena per tutta la canzone?",
+      "concept": "sicp-streams/c-ponte-player",
+      "difficulty": 3,
+      "a": "Con le regole della tappa 5 (\"l'arena segue la cella\", `stream.h:164-180`) un'arena per chiamata resta **vuota**: `p->s` è nato con `malloc`, e `stream_tail` fa nascere le celle nuove nel regime della cella forzata (`stream.c:72`). Se invece lo stream nascesse nell'arena della callback, dopo `arena_free` `p->s` sarebbe pendente: verificato con ASan, alla seconda \"callback\" `heap-use-after-free` già in `stream_head` (`stream.c:61`, letta da `stream_fill`). E `stream_tail` imposterebbe come arena attiva quella già liberata. Fra due chiamate deve sopravvivere la **cella** corrente (testa, ambiente, stato della sorgente), non un puntatore. In Redis funziona perché alla fine di un comando niente di quello che è nato nel pool serve più. Un'arena per tutta la canzone non lascia puntatori pendenti, ma non libera niente fino alla fine: 464 byte per campione con la catena di `play.c` (misurati con `arena_used`), 20,5 MB/s, circa 4,9 GB per 4 minuti; una radio esaurisce la memoria. L'arena serviva per i cicli (`fibs`, `ones`): nella catena del player non ce ne sono, e il refcount con lo scorrimento tiene la memoria costante."
+    },
+    {
+      "q": "Il costo per campione in `play.c`: quante celle e quante `malloc` per campione, quante al secondo? Perché niente `malloc` nella callback? Come ridurle, e cosa costa uno stream di blocchi?",
+      "concept": "sicp-streams/c-ponte-player",
+      "difficulty": 3,
+      "a": "La catena (3 `source_to_stream`, 2 `add_streams`, 1 `scale_stream`) crea per ogni campione **6 celle e 6 ambienti**: 3 × (56 + 16) + 2 × (56 + 32) + (56 + 16) = 464 byte, **12 `malloc`** e 12 `free`, cioè 529.200 al secondo a 44,1 kHz (misurato contando le chiamate: 12,00 per campione). Le celle vive restano 6, una per stadio (la posizione corrente), grazie allo scorrimento. Su M1 `_Alignof(max_align_t)` è 8, quindi l'arena non arrotonda (su x86_64 è 16: 56 → 64). Niente `malloc` nella callback: a volte chiede memoria al sistema (chiamata di sistema, page fault) e l'allocatore è condiviso fra i thread e protetto da lock: se la decodifica sta allocando, il thread audio aspetta. È insidioso perché **quasi sempre funziona** (macOS risponde in nanosecondi, `make play` suona pulito): il problema è un clic raro e non riproducibile. Uno stream di blocchi da 512 campioni: 44.100 / 512 ≈ 86 blocchi al secondo × 12 ≈ 1.033 `malloc` al secondo. Costa: `smooth` per l'ultimo campione di un blocco ha bisogno del primo del blocco successivo, quindi deve forzarlo e lo stream tiene in anticipo un blocco intero (e nasce con almeno due); replicare l'ultimo valore cambierebbe il segnale con un difetto regolare 86 volte al secondo, cioè un ronzio. `stream_fill` con `n` non multiplo di 512 deve ricordare a che punto è del blocco, e `stream_map` deve applicare `f` dentro un ciclo sul blocco."
+    },
+    {
+      "q": "Come preallochi le celle per il thread audio? Come funziona la `free` del pool, quanti slot servono, e cosa fai quando la lista è vuota?",
+      "concept": "sicp-streams/c-ponte-player",
+      "difficulty": 3,
+      "a": "Tutta la memoria nasce prima di far partire l'audio e viene **riusata**: il pool non chiama mai `free`. Un solo pool con slot della dimensione massima (56 byte, anche per gli ambienti da 16 e 32) spreca poco su poche decine di slot ed è molto più semplice di una lista per dimensione. L'array è l'elenco degli slot **liberi in questo momento**, usato come stack: `alloc` = pop, `release(p)` = push di `p`. O(1), nessuna ricerca. Il bug da evitare: una `release` che sposta solo l'indice (o la coda, in un ring buffer) ignora quale puntatore riceve, e funziona solo se le celle muoiono nell'ordine in cui sono nate, cosa che non succede (un ambiente muore quando la sua coda è calcolata, la cella resta). Lo stack riusa per primo lo slot liberato più di recente, ancora caldo in cache. Dimensione: si **misura**: con la catena di `play.c` le allocazioni vive sono 12 a regime ma il picco durante un avanzamento è 16 (nascono celle e ambienti nuovi, e intanto la cascata libera ambienti e celle vecchie): un conto a mente dava 18. Il picco cambia con la catena, quindi serve una politica per la lista vuota: `NULL` farebbe andare in crash `cons_stream`; l'errore deve risalire fino a `feed`, che per quella chiamata mette zeri. In sviluppo il pool tiene il massimo di slot usati e fa scattare un `assert` se si svuota."
     }
   ]
 }

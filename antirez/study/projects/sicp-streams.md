@@ -1,5 +1,5 @@
 # SICP 3.5 Streams in TypeScript e in C (percorso a tappe)  — stato: working
-Path: `sicp/streams/src/stream.ts`, `sicp/streams/src/generators.ts`, `sicp/streams/src/animation.ts`, `sicp/streams/test/`, `sicp/streams-c/` · Percorso: `sicp/streams/README.md`, `sicp/streams-c/README.md` · Ultima modifica: 2026-12-06
+Path: `sicp/streams/src/stream.ts`, `sicp/streams/src/generators.ts`, `sicp/streams/src/animation.ts`, `sicp/streams/test/`, `sicp/streams-c/` · Percorso: `sicp/streams/README.md`, `sicp/streams-c/README.md` · Ultima modifica: 2026-12-10
 
 ## Cosa fa
 Implementazione degli stream del capitolo 3.5 di SICP (edizione JS) a tappe, con le firme fissate in
@@ -41,7 +41,6 @@ make play                            # facoltativo: tappa 6, lo stream suona (SD
 - Stream in C, tappa 6: `source_to_stream` (una chiamata a `next` per elemento e solo quando serve, `src` in prestito, ambiente con `cons_stream_owning(..., free)`), `smooth` e `zero_crossings` con `stream_map2` (retain sulla coda; `zero_davanti` come cella unica che possiede un riferimento a `s`; adattatore `static` per `sign_change_detector`), `stream_fill` con `stream_advance`: un secondo di audio a blocchi di 512 con al massimo 4 celle vive. `play.c`: la callback `feed` di SDL3 tira i campioni con `stream_fill`, li converte in `float`, conta in byte e segnala la fine con `done`.
 
 ## Cosa manca
-- Stream in C: le 8 domande della tappa 6 nel README di `sicp/streams-c/` (push e pull, "vuoto adesso" o "finito", `malloc` nella callback, thread, regime).
 - La prima bozza `sicp/streams/streams.ts` (commentata) resta come storia: `make_stream(h, t)` riceveva la coda già calcolata e andava in stack overflow.
 - `sicp/pair.ts` (commentato): esperimenti di coppia procedurale (SICP 2.1.3, es. 2.4); `pair.ts:53` `head2` restituisce `p` inesistente.
 
@@ -64,4 +63,4 @@ make play                            # facoltativo: tappa 6, lo stream suona (SD
 - [Stream in C: il ponte verso il player](../notes/sicp-streams.md#stream-in-c-il-ponte-verso-il-player)
 
 ## Prossimo passo consigliato
-**Domande della tappa 6** (README di `sicp/streams-c/`), poi il **player vero**: un ring buffer di PCM come `Source`, la callback di SDL che tira con `stream_fill`, e cosa fare quando la rete non tiene il passo (README, "Dopo l'ultima tappa").
+Il **player vero** (README di `sicp/streams-c/`, "Dopo l'ultima tappa"): un ring buffer di PCM come `Source` (un produttore e un consumatore: due atomici), la callback di SDL che tira con `stream_fill` senza chiedere più dei campioni disponibili e mette zeri quando la rete non tiene il passo, le celle da un pool preallocato invece di `malloc` nel thread audio.

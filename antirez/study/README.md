@@ -37,7 +37,7 @@ MapReduce con i thread → networking e HLS → audio player multithread → act
 | [audio-player-actor](projects/audio-player-actor.md) | 🔴 broken | 2026-07-17 | actor-model | Farlo compilare (9 errori), poi correggere il loop di `poll` (timeout in ms, fd duplicato, `read` da stdin, `ACTOR_NUM`) |
 | [chord-sheet-parser](projects/chord-sheet-parser.md) | 🔴 broken | 2026-03-24 | parsing | `:462` → `isStringConstant(l)`; rilasciare la WORD nel ramo d'errore di `parseWord` |
 | [toyforth](projects/toyforth.md) | 🟡 in-progress | 2026-03-16 | memoria-c | `free(o->list.ele)` in `freeObject`, poi 0 leak con `leaks --atExit` |
-| [sicp-streams](projects/sicp-streams.md) | 🟢 working | 2026-12-06 | sicp-streams | Domande della tappa 6, poi il player vero: ring buffer di PCM come `Source` e callback con `stream_fill` |
+| [sicp-streams](projects/sicp-streams.md) | 🟢 working | 2026-12-10 | sicp-streams | Il player vero: ring buffer di PCM come `Source`, callback con `stream_fill` e pool preallocato |
 | [audio-player](projects/audio-player.md) | 🟢 working | 2026-07-07 | audio | Parsing del numero di sequenza (rompe a ~10.000.000, circa marzo 2027); verifica del certificato TLS |
 | [chord-pratt](projects/chord-pratt.md) | 🟢 working | 2026-05-27 | pratt-alberi | Portare `evalAST`/`freeObject` iterative (crash ≥200k righe); accettare UTF-8 (`città` → `citt`) |
 | [chord-pratt-threads](projects/chord-pratt-threads.md) | 🟢 working | 2026-05-27 | concorrenza | `split` senza `\n` dopo la metà → segfault; test `diff` single vs multi |
