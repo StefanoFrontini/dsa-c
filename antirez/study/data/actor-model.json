@@ -336,6 +336,28 @@
       "difficulty": 2
     },
     {
+      "id": "actor-model/attori-eventi-pubsub",
+      "title": "Attori, eventi e pub/sub",
+      "summary": "Event-driven dice quando il codice gira (un evento, un fatto al passato, va a zero o più handler che spesso condividono lo stato); gli attori dicono anche chi possiede cosa e a chi si parla (messaggio indirizzato, stato privato, una mailbox per attore: distribuzione, backpressure, supervisione). Un sistema ad attori è event-driven al suo interno. Il pub/sub dice come un messaggio trova i destinatari (per topic, uno a molti, senza indirizzi) e si combina con tutti e due: su callback dà disaccoppiamento senza isolamento né backpressure, su attori (broker come attore) dà tutti e due, ma il broker deve decidere cosa fare con la mailbox piena di un iscritto lento (QoS di MQTT). Nel player il bordo è event-driven (poll) e il cuore è ad attori.",
+      "turns": [],
+      "projects": [
+        "actors-c"
+      ],
+      "code_refs": [
+        "actors-c/actor.h",
+        "actors-c/README.md"
+      ],
+      "related": [
+        "actor-model/pubsub-react",
+        "actor-model/actor-basics",
+        "actor-model/js-event-loop-microtask",
+        "actor-model/poll-event-loop",
+        "actor-model/erlang-xstate",
+        "actor-model/c-mailbox-giri"
+      ],
+      "difficulty": 2
+    },
+    {
       "id": "actor-model/pubsub-react",
       "title": "Pub/sub + actor model con React",
       "summary": "Ingresso via send nella mailbox (actor), uscita via subscribe/notify (observer); React diventa solo vista con useSyncExternalStore.",
@@ -346,7 +368,8 @@
       "projects": [],
       "code_refs": [],
       "related": [
-        "actor-model/renderer-actor"
+        "actor-model/renderer-actor",
+        "actor-model/attori-eventi-pubsub"
       ],
       "difficulty": 2
     },
@@ -467,7 +490,8 @@
         "actor-model/c-mailbox-giri",
         "actor-model/actor-basics",
         "actor-model/dispatch-loop-mailbox",
-        "actor-model/fsm-transition"
+        "actor-model/fsm-transition",
+        "actor-model/attori-eventi-pubsub"
       ]
     },
     {
@@ -839,6 +863,18 @@
       "concept": "actor-model/c-mailbox-giri",
       "difficulty": 2,
       "a": "Il `for` di `system_run` visita gli attori in ordine di nascita. A è in posizione 0, C in posizione 2: quando A manda a C il ciclo deve ancora arrivarci, quindi C riceve nello stesso giro; A è già stato servito, quindi il messaggio a se stesso arriva al giro dopo. Il limite non riguarda quanti messaggi un attore **manda** (A ne ha mandati due) ma quanti ne **riceve**. Se C fosse nato prima di A, il ciclo l'avrebbe già superato e il messaggio arriverebbe al giro dopo. Il contratto di Equità vale in tutti e due i casi: promette al massimo un messaggio per attore a giro, non in quale giro arriva un messaggio. Quello dipende dall'ordine di nascita, che chi scrive un attore non vede. Un attore non deve dare per scontato che un messaggio sia già arrivato: se ha bisogno di saperlo, aspetta una risposta (`m->from`, come nel ping pong)."
+    },
+    {
+      "q": "Quanto è diversa un'architettura ad attori da una architettura event-driven?",
+      "concept": "actor-model/attori-eventi-pubsub",
+      "difficulty": 2,
+      "a": "Non sono opposte: un sistema ad attori è event-driven al suo interno (`system_run` è un event loop che consegna messaggi), ma aggiunge vincoli. **Event-driven**: l'unità è l'evento, un fatto al passato (`click`, \"segmento scaricato\"); chi lo emette non sa chi ascolta, e possono reagire zero, uno o molti handler; un event loop prende gli eventi da una coda e chiama gli handler, che di solito condividono lo stato dell'applicazione (funziona perché c'è un thread solo, non perché il modello lo vieti). Esempi: `addEventListener`, l'`EventEmitter` di Node, l'event loop di Redis (`ae.c`). **Attori**: l'unità è l'attore (stato privato, mailbox, comportamento); il messaggio è indirizzato a un attore preciso, di cui serve l'indirizzo (`actor_send(to, m)`, `m->from`), ed è spesso un comando o una richiesta. Il vincolo forte è l'isolamento, da cui vengono la distribuzione (l'attore si sposta su un altro thread o un'altra macchina senza cambiare chi gli scrive), la backpressure (ogni mailbox limitata è un punto in cui misurare e fermare) e la supervisione (un attore che si rompe riparte senza toccare gli altri). Nel browser ci sono tutti e due: `addEventListener` è event-driven, `worker.postMessage` è ad attori. La backpressure mostra la differenza: un `EventEmitter` non sa se chi ascolta è sommerso, e i `Writable` di Node l'hanno aggiunta a parte (`write()` restituisce `false`, come `actor_send`). Nel player il bordo è event-driven (`poll` segnala tasto, byte, timer, eventi del sistema operativo senza destinatario) e il cuore è ad attori (il ciclo trasforma ogni evento in un messaggio a un attore preciso, tappa 5). In una frase: event-driven dice *quando* il codice gira, gli attori dicono anche *chi possiede cosa* e *a chi si parla*."
+    },
+    {
+      "q": "Il pub/sub lega l'event-driven agli attori?",
+      "concept": "actor-model/attori-eventi-pubsub",
+      "difficulty": 2,
+      "a": "Non è un ponte necessario: il pub/sub è un modo di instradare i messaggi, e si costruisce sia con gli eventi sia con gli attori. Separa produttori e consumatori con un topic: chi pubblica non sa chi è iscritto, chi si iscrive non sa chi pubblica, e un messaggio va a molti. È quello che manca agli attori puri, dove `actor_send(to, m)` è uno a uno e serve conoscere `to`. **Senza attori** (`EventEmitter`, `addEventListener`, uno store con `subscribe`): gli iscritti sono funzioni chiamate subito, dentro il turno di chi emette; niente mailbox (un listener lento rallenta chi emette), niente isolamento, niente backpressure. **Con gli attori** il broker è un attore: l'elenco degli iscritti per topic è il suo stato privato, iscriversi è un messaggio (`SUBSCRIBE`, con `from` come indirizzo), pubblicare è un messaggio al broker, che fa un `actor_send` a ogni iscritto (Erlang `pg`, Akka `EventStream`, Phoenix PubSub). Ogni iscritto ha la sua mailbox, quindi uno lento non ferma il broker; ma quando la sua mailbox è piena e `actor_send` restituisce `false`, il broker deve decidere se buttare il messaggio per quell'iscritto, disconnetterlo o rallentare tutti: è la decisione centrale di un broker MQTT (i livelli di QoS). Pubblicare un blocco a N iscritti sono N `block_retain`, uno per messaggio, senza copie, e il blocco condiviso si legge soltanto (test \"un blocco, due lettori\" della tappa 2). Riassunto: event-driven dice quando il codice gira, gli attori chi possiede cosa e a chi si parla, il pub/sub come un messaggio trova i destinatari. Sugli eventi dà disaccoppiamento senza isolamento; sugli attori dà tutti e due, al prezzo di gestire le mailbox piene degli iscritti."
     }
   ]
 }

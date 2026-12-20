@@ -190,6 +190,13 @@ Chiusura su Chrome (processi, Mojo, web worker, wasm: 267-269). Il codice risult
   restituisce solo lo stato: i messaggi in uscita sono side-effect (meglio restituire `{stato, effetti}`).
 - Turni: 248-249
 
+### Attori, eventi e pub/sub
+- Cos'è: tre idee che rispondono a domande diverse. **Event-driven** dice *quando* il codice gira: un evento (un fatto al passato) arriva a zero, uno o molti handler, che chi emette non conosce e che di solito condividono lo stato (`addEventListener`, `EventEmitter`, l'event loop di Redis). Gli **attori** dicono anche *chi possiede cosa* e *a chi si parla*: messaggio indirizzato (`actor_send(to, m)`), stato privato, una mailbox per attore. Un sistema ad attori è event-driven al suo interno (`system_run` è un event loop), ma l'isolamento gli dà distribuzione, backpressure per mailbox e supervisione.
+- **Nel browser** ci sono tutti e due: `addEventListener` è event-driven, `worker.postMessage` è ad attori. La backpressure fa vedere la differenza: un `EventEmitter` non sa se chi ascolta è sommerso; i `Writable` di Node l'hanno aggiunta a parte (`write()` restituisce `false`, come `actor_send`).
+- **Nel player** il bordo è event-driven (`poll`: tasto, byte dal socket, timer scaduto, eventi senza destinatario) e il cuore è ad attori: il ciclo trasforma ogni evento in un messaggio a un attore preciso (tappa 5 di `actors-c/`).
+- **Pub/sub** dice *come un messaggio trova i destinatari*: per topic, uno a molti, senza indirizzi. Si combina con tutti e due. Su callback (sotto): disaccoppiamento senza isolamento né backpressure, perché i listener girano dentro il turno di chi emette. Su attori: il broker è un attore con gli iscritti come stato privato, `SUBSCRIBE` è un messaggio, pubblicare è un `actor_send` a ogni iscritto (Erlang `pg`, Akka `EventStream`, Phoenix PubSub). Un iscritto lento non ferma il broker, ma quando la sua mailbox è piena il broker deve scegliere: buttare, disconnettere o rallentare tutti (i livelli di QoS di un broker MQTT). Un blocco pubblicato a N iscritti sono N `block_retain`, senza copie, in sola lettura (tappa 2).
+- Domande di autoverifica 32-33.
+
 ### Pub/sub + actor model (React, useSyncExternalStore)
 - Cos'è: ingresso = actor model (`send` nella mailbox), uscita = observer/pub-sub (`subscribe`, notifica dei listener
   quando lo stato cambia). React diventa solo vista: `useSyncExternalStore(actor.subscribe, actor.getSnapshot)`,
@@ -325,3 +332,5 @@ Chiusura su Chrome (processi, Mojo, web worker, wasm: 267-269). Il codice risult
 29. Come si calcolano resto e quoziente di una divisione per una potenza di 2 con le operazioni sui bit? Perché non funziona con 10?
 30. Se `actor_new` arrotondasse la capacità alla potenza di 2 successiva (per usare `& (capacity - 1)`), cosa cambierebbe? Che test lo scopre, e perché quelli esistenti no?
 31. Tre attori nati nell'ordine A, B, C. In un giro A manda un messaggio a C e uno a se stesso: quale arriva nello stesso giro? E se C fosse nato prima di A?
+32. Quanto è diversa un'architettura ad attori da una architettura event-driven?
+33. Il pub/sub lega l'event-driven agli attori?
