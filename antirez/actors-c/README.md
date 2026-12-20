@@ -52,8 +52,11 @@ Valgono le regole degli stream in C:
    `smooth`, un misuratore di livello), dentro un attore e mai fra due attori.
 5. **Il mondo esterno**: la tastiera, i socket e i timer non sono attori. `poll` li trasforma in messaggi, e una rete
    finta e lenta mette alla prova la demand. Poi il ritorno al player vero.
+6. **La verifica formale, con Breeze** (dopo il player ad attori): cosa vuol dire dimostrare che un pezzo di codice
+   rispetta una specifica, cosa aggiunge ai test e cosa no. [È già scritta qui sotto](#tappa-6--la-verifica-formale-con-breeze).
 
-Le tappe dalla 2 in poi le preparo quando arrivi lì, così le adattiamo a come hai scritto la tappa 1.
+Le tappe dalla 2 alla 5 le preparo quando arrivi lì, così le adattiamo a come hai scritto la tappa 1. La 6 è già
+scritta, ma i pezzi del player da verificare li scegliamo quando il player c'è.
 
 ---
 
@@ -119,3 +122,171 @@ Domande per te:
    consegnare? (Tappa 5.)
 8. **Leak.** I test non controllano che `system_free` liberi tutto. Come lo verifichi? (Tappa 5 degli stream,
    domanda 7.)
+
+---
+
+## Tappa 6 — La verifica formale, con Breeze
+
+Da fare **dopo il player ad attori**. Non c'è niente da implementare in `actor.c` e non c'è `make t6`: qui scrivi
+specifiche, un test esaustivo e un breve resoconto.
+
+### L'idea
+
+Questa funzione ha un bug:
+
+```c
+/* Restituisce la somma degli n elementi di a. */
+int somma(const int *a, int n) {
+  int s = 0;
+  for (int i = 0; i <= n; i++) s += a[i];
+  return s;
+}
+```
+
+Con `{1, 2, 3}` in un blocco di `malloc`, sul tuo Mac stampa `6`, il risultato giusto: il test passa. ASan il bug lo
+vede, ma solo se esegui un input che lo provoca. Una **verifica formale** fa un'altra domanda: non "funziona con
+questo input?" ma "funziona con **tutti** gli input ammessi?". La risposta è una dimostrazione, controllata da un
+programma (qui [Lean](https://lean-lang.org)).
+
+La domanda si scrive come **tripla di Hoare**, `{precondizione} codice {postcondizione}`:
+
+```
+{ a ha n elementi, n >= 0 }   r = somma(a, n)   { r è la somma di quegli n elementi }
+```
+
+Si legge: se prima vale la precondizione, il codice non fa errori (per esempio letture fuori dai limiti) e, **se
+termina**, dopo vale la postcondizione. Le parole da conoscere:
+
+| parola | significato |
+|---|---|
+| specifica | precondizione + postcondizione: cosa vuol dire "corretto", scritto da te |
+| invariante | una proprietà vera prima e dopo ogni operazione (o a ogni giro di un ciclo) |
+| modello | la versione del codice su cui si ragiona: non è il codice C |
+| dimostrazione | vale per tutti gli input ammessi, **sul modello** |
+| controesempio | un input ammesso che viola la specifica |
+
+Se conosci TypeScript, un'idea ce l'hai già: il type checker dimostra una proprietà semplice per tutti gli input, senza
+eseguire il programma. E `as` è un punto in cui gli chiedi di fidarsi di te.
+
+### Cosa aggiunge ai test, e cosa no
+
+| | quali input | su cosa |
+|---|---|---|
+| test + ASan/UBSan | quelli che provi | il codice vero |
+| test esaustivo | tutti, fino a una certa dimensione | il codice vero |
+| Breeze | tutti quelli ammessi | un modello scritto dall'agente |
+| ProofCert (*cert*) | tutti quelli ammessi | il C estratto in automatico, non il binario |
+
+[Breeze](https://github.com/facebookresearch/code-proof) è la parte leggera di `code-proof`, la skill di Meta
+raccontata in [questo articolo](https://research.meta.ai/blog/code-proof-for-everybody): l'agente traduce poche funzioni
+in un piccolo linguaggio dentro Lean, poi dimostra la specifica oppure trova un controesempio. Lean controlla la
+dimostrazione, ma **non** controlla due cose:
+1. che la specifica dica quello che volevi;
+2. che il modello si comporti come il tuo C.
+
+Quindi i due esiti non valgono uguale. Un controesempio **rieseguito sul C vero** è un bug certo. Una dimostrazione
+riuscita vale quanto il modello e la specifica: non vuol dire "il programma non ha bug".
+
+ProofCert qui non si usa: vuole Linux x86_64, solo codice sequenziale, e non modella `exit`, `fprintf`, i socket,
+OpenSSL, FFmpeg e SDL.
+
+### Preparazione
+
+In Claude Code:
+
+```
+/plugin marketplace add facebookresearch/code-proof
+/plugin install code-proof@code-proof
+```
+
+Servono `git`, `jq`, Python 3.11+ e Lean 4.35.0 (con `elan`): sul Mac M1 ci sono già. Il primo passo è chiedere a Claude
+di eseguire il *preflight* di Breeze, che controlla gli strumenti e compila le librerie Lean. Il 15 dicembre 2026, su una
+copia del repo di Meta, è passato in 38 secondi, e Lean ha accettato le dimostrazioni di `sum-c` e `withdraw-c`. Non sono
+ancora provati l'installazione come plugin (i due comandi qui sopra) e una verifica sul tuo codice. La skill esegue codice
+in locale e non ha una sandbox: leggi cosa chiede prima di approvare.
+
+I risultati finiscono in `.code-proof/breeze/<nome>/` nella root del repo. I sorgenti non vengono toccati. I file che
+contano per te:
+- `LEDGER.md`: ogni approssimazione del modello, con la sua classe. `exact`: si comporta come il C. `over`: fa anche
+  cose in più. `under`: copre solo una parte dei casi. `divergent`: la corrispondenza non è stabilita.
+- `Verify.lean`: il modello, la specifica (`pre` e `post`) e la dimostrazione. Leggi i primi due, la dimostrazione no.
+- `REPORT.md`: l'esito e cosa **non** è stato controllato.
+
+### Il lavoro
+
+**1. Leggi due esempi già fatti**, in `skills/code-proof/breeze/examples/` del repo di Meta.
+- `sum-c` è la `somma` di sopra. Trova in `Verify.lean` la precondizione, la postcondizione e il controesempio.
+- `withdraw-c` ha due thread che prelevano da un conto, e **ogni accesso è protetto da un mutex**. ThreadSanitizer non
+  segnala niente, eppure il saldo può diventare -20. Trova il perché prima di leggere `REPORT.md`.
+
+**2. Scrivi la specifica della mailbox**, a parole o in pseudo-C, prima di aprire Breeze: le triple di
+`message_enqueue`, `message_dequeue` e `actor_send`, e l'**invariante** che lega `mailbox_head`, `mailbox_tail`,
+`mailbox_len` e `mailbox_capacity`. Poi attaccala: per ogni postcondizione cerca un'implementazione **sbagliata** che
+la rispetta. Se la trovi, la specifica è troppo debole.
+
+**3. Scrivi un test esaustivo.** Tutte le sequenze di "manda" e "ricevi" lunghe 12, con capacità da 1 a 4: sono 16.384, e
+con i sanitizer girano in pochi secondi. A ogni passo confronta la mailbox con una coda così semplice da essere
+ovviamente giusta: quella coda è un modello. Poi rompi una **copia** di `actor.c` in tre modi (un `%` dimenticato, il
+controllo "piena" sbagliato di uno, l'ultimo messaggio al posto del primo): il test deve accorgersene ogni volta.
+
+<details><summary>Suggerimento</summary>
+
+- Una sequenza di 12 scelte fra due operazioni è un numero da 0 a 4095: il bit `i` dice cosa fare al passo `i`.
+- Basta l'API pubblica. Con un attore solo, `system_run(sys, 1)` consegna al massimo un messaggio.
+- Nella coda di confronto non riusare gli indici circolari: un array lungo 12 e due indici che crescono soltanto.
+</details>
+
+**4. La stessa specifica con Breeze.** Dai a Claude la **tua** specifica e indica la semantica, altrimenti si ferma a
+chiedertela (`wp` per il codice sequenziale, `sc` per i thread):
+
+```
+Usa la skill code-proof, lane breeze, semantica wp, su message_enqueue e message_dequeue
+in antirez/actors-c/actor.c. La specifica è questa: ...
+Prima di dimostrare, mostrami il modello, la specifica in Lean e il LEDGER.
+```
+
+Controlla che `pre` e `post` dicano quello che avevi scritto, e leggi ogni riga del `LEDGER`. Poi ripeti su una delle
+copie rotte: deve uscire un controesempio. Se Breeze "dimostra" anche quella, cosa è andato storto?
+
+**5. Un bug che dipende dal modello.** Nella tappa 1 `actor_new` calcolava `sizeof(Message) * mailbox_capacity`. Con una
+capacità enorme il prodotto supera i 64 bit di `size_t` e riparte da zero: il blocco è minuscolo, e ASan segnala una
+scrittura fuori dai limiti. Fai verificare quella versione due volte: con `size_t` come intero senza limiti, e con
+`size_t` a 64 bit. Prima di guardare, scrivi cosa ti aspetti dalle due verifiche.
+
+**6. Un pezzo del tuo player**, scelto da te: piccolo, con una proprietà che sai dire in una frase e senza librerie in
+mezzo. Alcune idee:
+- la **demand** (tappa 3): il produttore non manda mai più blocchi di quelli chiesti;
+- la **proprietà dei blocchi** (tappa 2): ogni blocco viene liberato una volta sola;
+- il **parser** del numero di sequenza della playlist. In `client_http.c:606` legge solo le ultime 7 cifre: quale
+  precondizione nascosta c'è?
+- il **ring buffer di PCM** fra l'event loop e il thread audio, con la semantica `sc`.
+
+Se esce un controesempio, riproducilo in C prima di crederci. Su questo Mac `valgrind` non c'è: per gli accessi fuori dai
+limiti ricompila con ASan. Se invece l'esito è `inconclusive`, non vuol dire che il codice è giusto né che è sbagliato.
+
+**7. Il resoconto**, mezza pagina: quali proprietà hai dimostrato, con quali precondizioni, su quale modello, e cosa resta
+fuori. La frase "il player è verificato" non può comparire.
+
+### Domande per te
+
+1. **Corretto rispetto a cosa?** La specifica di `actor_send` dice solo: "se restituisce `true`, `mailbox_len` è aumentato
+   di 1". Scrivi un'implementazione sbagliata che la rispetta. Cosa aggiungi per escluderla?
+2. **Precondizioni.** Con la precondizione `false` si dimostra qualsiasi cosa. Perché? Come ti accorgi che la tua
+   precondizione esclude proprio i casi interessanti? E chi garantisce che chi chiama la funzione la rispetti?
+3. **Invariante.** Perché non basta che l'invariante valga dopo `actor_new`? Cosa devi dimostrare di `enqueue` e di
+   `dequeue`? Somiglia a una dimostrazione che conosci dalla matematica?
+4. **Test e dimostrazione.** Il test esaustivo arriva a capacità 4 sul codice vero, Breeze a ogni capacità su un modello.
+   Di quale ti fidi di più per la mailbox? Quale bug può sfuggire al primo e non al secondo, e viceversa?
+5. **Le classi del ledger.** Con un modello `over`, una dimostrazione vale ancora per il C? E un controesempio? Con
+   `under`, cosa cambia?
+6. **Thread.** Perché ThreadSanitizer non vede il bug di `withdraw-c`? Nel player, dove controlli una condizione e agisci
+   dopo aver lasciato il lock? L'actor model elimina questo tipo di bug, o lo sposta nei messaggi?
+7. **Memoria debole.** Se il ring buffer usa atomici `acquire`/`release`, la semantica `sc` copre solo una parte delle
+   esecuzioni possibili. Quale riga deve comparire nel ledger? Cosa puoi ancora concludere da una dimostrazione?
+8. **Il comportamento sconosciuto.** `system_run` chiama `a->behavior`, che può essere qualsiasi funzione. Cosa deve
+   promettere un `Behavior` perché `system_run` sia corretto? Può chiamare `actor_new`? `system_run`? `system_free`?
+   Dove scriveresti questo contratto?
+9. **Terminazione.** Breeze non dimostra che il codice termina. Perché `system_run` termina sempre, se ogni comportamento
+   termina? Cosa succederebbe senza `max_rounds`?
+10. **Quando ne vale la pena?** Per quali pezzi del player rifaresti una verifica, e per quali bastano i test con i
+    sanitizer?
