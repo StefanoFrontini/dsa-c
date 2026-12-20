@@ -154,3 +154,30 @@ void system_free(System *sys) {
   free(sys->array);
   free(sys);
 }
+
+/* -------------------------------------------------------------------------
+ * Tappa 2 — blocchi che passano di mano
+ * ------------------------------------------------------------------------- */
+
+/* Tappa 2: oltre a queste quattro funzioni, cambiano system_run (il
+ * riferimento del messaggio consegnato) e system_free (i blocchi rimasti nelle
+ * mailbox). Leggi le regole in actor.h. */
+
+Block *block_new(size_t size) {
+  (void)size;
+  TODO(2);
+}
+
+Block *block_retain(Block *b) {
+  (void)b;
+  TODO(2);
+}
+
+void block_release(Block *b) {
+  (void)b;
+  TODO(2);
+}
+
+size_t block_live(void) {
+  TODO(2);
+}

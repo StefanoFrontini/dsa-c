@@ -31,18 +31,23 @@
 
 typedef struct System System; /* opache: le struct le definisci tu in actor.c */
 typedef struct Actor Actor;
+typedef struct Block Block; /* tappa 2: un blocco di byte che passa di mano (definito più sotto) */
 
 /* Un messaggio. type e value li sceglie chi usa la libreria; from è il mittente
  * (NULL se arriva da fuori, per esempio dal main), così chi riceve può
- * rispondere. Viaggia per valore: la mailbox ne tiene una copia. */
+ * rispondere. Viaggia per valore: la mailbox ne tiene una copia. Dalla tappa 2
+ * può portare un blocco: la copia del messaggio copia il puntatore, non i byte
+ * (chi possiede il blocco lo dicono le regole della tappa 2). */
 typedef struct {
   int type;
   Actor *from;
   long value;
+  Block *block; /* tappa 2: NULL se il messaggio non porta dati */
 } Message;
 
 /* Il comportamento di un attore: cosa fa quando riceve un messaggio. m è valido
- * solo durante la chiamata. */
+ * solo durante la chiamata, e così m->block: per tenerlo serve block_retain
+ * (tappa 2). */
 typedef void (*Behavior)(Actor *self, const Message *m);
 
 /* Un sistema vuoto: gli attori e il ciclo che consegna i loro messaggi. */
@@ -74,7 +79,53 @@ size_t actor_pending(const Actor *a);
 size_t system_run(System *sys, size_t max_rounds);
 
 /* Libera il sistema, i suoi attori e le loro mailbox (i messaggi ancora in
- * attesa si perdono). Gli stati no: sono in prestito. */
+ * attesa si perdono; dalla tappa 2 i loro blocchi vengono rilasciati). Gli
+ * stati no: sono in prestito. */
 void system_free(System *sys);
+
+/* -------------------------------------------------------------------------
+ * Tappa 2 — blocchi che passano di mano
+ *
+ * Un messaggio porta al massimo un blocco di byte (m.block, NULL se non ne
+ * porta): 4 KB di audio non si copiano a ogni invio, viaggia il puntatore. Chi
+ * libera il blocco lo decide il refcount: ogni proprietario ha un riferimento,
+ * block_release ne toglie uno, e l'ultimo libera la memoria.
+ *
+ * - Inviare è un passaggio di mano. Se actor_send restituisce true, il
+ *   riferimento del mittente passa al messaggio nella mailbox: il mittente non
+ *   lo rilascia e non usa più il blocco. Se restituisce false, il riferimento
+ *   resta al mittente, che lo rilascia o riprova più tardi.
+ * - Ricevere è un prestito. Durante il comportamento m->block è valido; quando
+ *   il comportamento ritorna, system_run rilascia il riferimento del messaggio.
+ *   Chi vuole tenere il blocco (nel suo stato, o per inoltrarlo) fa
+ *   block_retain.
+ * - Inoltrare: b = block_retain(m->block), poi actor_send con .block = b; se
+ *   actor_send restituisce false, block_release(b).
+ * - Un blocco con un solo proprietario si può scrivere; uno con più
+ *   proprietari si legge soltanto.
+ * - system_free rilascia i blocchi dei messaggi rimasti nelle mailbox.
+ * ------------------------------------------------------------------------- */
+
+struct Block {
+  size_t refcount;      /* quanti proprietari: lo cambiano solo block_retain e block_release */
+  size_t size;          /* quanti byte ha data */
+  size_t len;           /* quanti byte sono validi: li scrive chi riempie il blocco */
+  unsigned char data[]; /* array flessibile: i size byte stanno nella stessa allocazione */
+};
+
+/* Un blocco nuovo di size byte (size >= 1), con len 0 e refcount 1: l'unico
+ * riferimento è di chi chiama. Intestazione e dati in una sola allocazione. */
+Block *block_new(size_t size);
+
+/* Un proprietario in più. Restituisce b, così si scrive mio = block_retain(b). */
+Block *block_retain(Block *b);
+
+/* Un proprietario in meno: quando non ne resta nessuno il blocco viene
+ * liberato. block_release(NULL) non fa niente (i messaggi senza blocco). */
+void block_release(Block *b);
+
+/* Quanti blocchi sono vivi adesso (creati e non ancora liberati). Serve ai
+ * test, come stream_live_cells negli stream. */
+size_t block_live(void);
 
 #endif

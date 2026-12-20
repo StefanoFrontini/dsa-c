@@ -63,3 +63,6 @@ build
 
 # output di build TypeScript (es. antirez/sicp/language-picture/dist, tsc -p tsconfig.anim.json)
 dist/
+
+# cache di clangd (indici dell'editor)
+.cache/

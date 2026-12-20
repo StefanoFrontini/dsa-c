@@ -29,7 +29,7 @@ Molte di queste cose le hai già viste nel browser:
 
 ```sh
 cd antirez/actors-c
-make t1          # solo la tappa 1
+make t1          # solo la tappa 1 (t2 per la 2)
 make test        # tutte le tappe
 make clean
 ```
@@ -45,7 +45,7 @@ Valgono le regole degli stream in C:
 
 1. **Attori, mailbox e il ciclo che consegna i messaggi** (fatta).
 2. **Blocchi che passano di mano**: un messaggio che porta 4 KB di audio non si copia a ogni invio. Chi possiede il
-   blocco, chi lo libera se la mailbox lo rifiuta, e cosa succede ai blocchi rimasti nelle mailbox alla fine.
+   blocco, chi lo libera se la mailbox lo rifiuta, e cosa succede ai blocchi rimasti nelle mailbox alla fine (pronta).
 3. **Push, pull e demand**: un produttore veloce e un consumatore lento. Prima tutto push (cosa si rompe?), poi la
    demand: le mailbox restano limitate e non si perde niente.
 4. **Uno stream dentro un attore**: la pipeline della tappa 6 degli stream, su blocchi invece che su campioni (volume,
@@ -69,7 +69,7 @@ Dopo la tappa 6, prima del player:
 7. **La verifica formale, con Breeze** (dopo il player ad attori): cosa vuol dire dimostrare che un pezzo di codice
    rispetta una specifica, cosa aggiunge ai test e cosa no. [È già scritta qui sotto](#tappa-7--la-verifica-formale-con-breeze).
 
-Le tappe dalla 2 alla 6 le preparo quando arrivi lì, così le adattiamo a come hai scritto le precedenti. Le tappe 1 e 2
+Le tappe dalla 3 alla 6 le preparo quando arrivi lì, così le adattiamo a come hai scritto le precedenti. Le tappe 1 e 2
 hanno firme e test già pronti; dalla 3 l'impalcatura si riduce: ti do l'obiettivo e i comportamenti attesi, e firme,
 contratti di proprietà e parte dei test li scrivi tu. La 7 è già scritta, ma i pezzi del player da verificare li
 scegliamo quando il player c'è.
@@ -138,6 +138,91 @@ Domande per te:
    consegnare? (Tappe 5 e 6.)
 8. **Leak.** I test non controllano che `system_free` liberi tutto. Come lo verifichi? (Tappa 5 degli stream,
    domanda 7.)
+
+---
+
+## Tappa 2 — Blocchi che passano di mano
+
+Da implementare: `block_new`, `block_retain`, `block_release`, `block_live`, e due modifiche al codice della tappa 1
+(`system_run` e `system_free`). Test: `make t2`. Le regole sono in `actor.h`, nella sezione della tappa 2.
+
+Nella tappa 1 un messaggio era di 24 byte e copiarlo non costava niente. Un pezzo di audio è di 4 KB, e nel player ne
+passano decine al secondo da un attore all'altro: rete → decodifica → audio. Copiarli a ogni invio vorrebbe dire
+azzerarli, copiarli nella mailbox, copiarli fuori, e tenere 4 KB per ogni posto di ogni mailbox anche quando è vuoto
+(l'hai visto nell'assembly con `char data[4096]`). Allora il messaggio porta solo un **puntatore** a un blocco:
+
+```
+Message (32 byte)                  Block (una sola malloc)
+┌──────┬──────┬───────┬───────┐    ┌──────────┬──────┬─────┬──────────────────────┐
+│ type │ from │ value │ block ┼───►│ refcount │ size │ len │ data[]  (4096 byte)  │
+└──────┴──────┴───────┴───────┘    └──────────┴──────┴─────┴──────────────────────┘
+```
+
+Copiare il messaggio adesso copia il puntatore, e la domanda diventa: **chi libera il blocco, e quando?** Il blocco
+ha un refcount, come le celle degli stream della tappa 4: ogni proprietario ha un riferimento, `block_release` ne
+toglie uno e l'ultimo libera la memoria. Le regole sono tre, e corrispondono a tre verbi:
+
+- **Inviare è un passaggio di mano.** Se `actor_send` restituisce `true`, il riferimento del mittente passa al
+  messaggio nella mailbox: il mittente non lo rilascia e non tocca più il blocco. Se restituisce `false`, il
+  riferimento è ancora del mittente, che lo rilascia o riprova.
+- **Ricevere è un prestito.** Durante il comportamento `m->block` è valido; quando il comportamento ritorna,
+  `system_run` rilascia il riferimento del messaggio. È la stessa regola di `m`, "valido solo durante la chiamata".
+- **Tenere è un `block_retain`.** Chi vuole il blocco dopo la consegna (nel suo stato, o per passarlo a un altro
+  attore) prende un riferimento suo. Per inoltrare: `b = block_retain(m->block)`, poi `actor_send` con
+  `.block = b`; se la send restituisce `false`, `block_release(b)`.
+
+```
+main            filtro                      uscita
+block_new ─►  [mailbox] ─► comportamento ─► [mailbox] ─► comportamento
+refcount 1    (del messaggio)  retain: 2       (del messaggio)   ritorna:
+                               ritorna: 1                        release → 0, free
+```
+
+Un blocco con un solo proprietario si può scrivere (il filtro del test scrive nel blocco prima di inoltrarlo); uno
+con più proprietari si legge soltanto. Nel browser è `postMessage(m, [buffer])`: l'`ArrayBuffer` passa di mano e
+non si copia. La differenza è che il browser lo **stacca** dal mittente (`buffer.byteLength` diventa 0), mentre in
+C il mittente ha ancora il puntatore e nessuno gli impedisce di usarlo.
+
+<details><summary>Suggerimento</summary>
+
+- `Block` finisce con un array flessibile: intestazione e dati in una sola allocazione, come il blocco dell'arena
+  negli stream (tappa 5) e le `sds` di Redis. Quanto chiedi a `malloc`?
+- `block_live` legge un contatore `static` in `actor.c`, come `stream_live_cells`: aumenta quando nasce un blocco,
+  diminuisce quando viene liberato davvero (non a ogni `block_release`).
+- `actor_send` deve cambiare? Prova a rispondere seguendo il riferimento nei due casi, `true` e `false`.
+- In `system_run` il riferimento del messaggio si rilascia **dopo** il comportamento. Quale blocco rilasci: quello
+  della copia locale o quello dello slot della mailbox? Il test "rispondere a se stesso" ti dice perché la scelta
+  conta (ripensa alla domanda A della tappa 1).
+- In `system_free` i messaggi ancora in attesa sono `len`, a partire dal più vecchio, e l'anello può aver fatto il
+  giro. I messaggi senza blocco hanno `block == NULL`.
+</details>
+
+Domande per te:
+1. **Nessuno ti ferma.** Dopo `actor_send` il mittente ha ancora il puntatore al blocco. Cosa succede se ci scrive
+   dentro dopo l'invio? Quando se ne accorgerebbe un test, e quando ASan? Come renderesti l'errore più difficile da
+   fare in C (pensa a una macro)? Cosa fa invece il browser con l'`ArrayBuffer` trasferito?
+2. **Prestito o possesso.** Abbiamo scelto che, alla consegna, il blocco lo rilasci `system_run`. L'alternativa: lo
+   possiede chi riceve, che deve rilasciarlo o inoltrarlo. Cosa succede, con l'alternativa, al blocco di un messaggio
+   che il comportamento ignora (come i `TICK` ignorati da `paused` nella tappa 1)? Quale delle due scelte rende più
+   facile dimenticarsi qualcosa?
+3. **`actor_send(self, *m)`.** L'attore `forever` della tappa 1 si rimanda il messaggio che ha ricevuto. Se quel
+   messaggio portasse un blocco, cosa andrebbe storto? Segui il refcount passo per passo. ASan se ne accorgerebbe nel
+   punto dell'errore o più tardi? Come si scrive giusto?
+4. **L'ordine in `system_run`.** Perché il rilascio viene dopo il comportamento e non prima? E perché dalla copia
+   locale e non dallo slot?
+5. **Condiviso vuol dire in sola lettura.** Due attori ricevono lo stesso blocco e il primo scrive in `data[0]`. Con
+   un thread solo è una *data race*? Cosa si rompe lo stesso? E se i due attori fossero su due thread, come il thread
+   audio del player: cosa dovrebbe diventare il refcount? Come faresti "scrivo solo se sono l'unico proprietario,
+   altrimenti copio" (*copy-on-write*)?
+6. **Quanti blocchi vivi.** Nel test della catena non ci sono mai più di 5 blocchi vivi. Da dove viene questo
+   limite? E se il `main`, quando la mailbox è piena, tenesse da parte il blocco rifiutato e ne creasse subito un
+   altro? (Tienilo per la tappa 3.)
+7. **Le copie del vecchio player.** In `../networking/client_http.c` segui un byte da `SSL_read` fino a
+   `SDL_PutAudioStreamData`: in quanti buffer passa, e chi lo copia ogni volta? Quali copie eviterebbe un blocco che
+   passa di mano, e quali no (la decodifica produce byte nuovi)?
+8. **Il contatore.** `block_live` legge una variabile `static` globale. Cosa conta, se nel programma ci sono due
+   `System`? E se due thread creano e liberano blocchi insieme? Come verifichi che non restino blocchi né altra
+   memoria dopo `system_free`?
 
 ---
 

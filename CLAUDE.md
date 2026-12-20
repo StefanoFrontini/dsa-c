@@ -52,7 +52,7 @@ Non serve leggere tutto il codice per orientarti: è già stato fatto e verifica
 - Stream in C: `cd antirez/sicp/streams-c && make test` (o `make t1`…): binari in `$TMPDIR/streams-c`, `-O0` + ASan/UBSan,
   ogni test in un processo figlio. Percorso a tappe (1-6 pronte; dalla tappa 4 refcount con `stream_retain`/`stream_release`, dalla 5 un'arena in `arena.c`, compilata con `stream.c`; nella 6 `make play`, demo facoltativa con SDL3 in `play.c`, fuori da `make test`; per provare una copia fuori dal repo usa `make OUT=...`, altrimenti i binari in `$TMPDIR/streams-c` si mescolano) in `antirez/sicp/streams-c/README.md`.
 - Attori in C: `cd antirez/actors-c && make test` (o `make t1`…): stesse regole degli stream in C (binari in
-  `$TMPDIR/actors-c`, `-O0` + ASan/UBSan, un processo per test). Percorso a 7 tappe (1 fatta; 5 terminale, 6 rete non bloccante; poi un ring buffer SPSC progettato da solo e il player; la 7, verifica formale con Breeze, è solo nel README, senza test) in `antirez/actors-c/README.md`.
+  `$TMPDIR/actors-c`, `-O0` + ASan/UBSan, un processo per test). Percorso a 7 tappe (1 fatta, 2 pronta: blocchi con refcount; 5 terminale, 6 rete non bloccante; poi un ring buffer SPSC progettato da solo e il player; la 7, verifica formale con Breeze, è solo nel README, senza test) in `antirez/actors-c/README.md`.
 - Picture language: `tsc -p antirez/sicp/language-picture` → `script.js`, poi un server http statico.
 
 ## Sito di studio (`antirez/study/`)

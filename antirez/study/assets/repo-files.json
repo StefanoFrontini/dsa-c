@@ -1,5 +1,5 @@
 {
-"generated": "2026-12-01",
+"generated": "2026-12-20",
 "files": [
 "Gemini-Reference Counting e Ownership in C-20261003-1108.md",
 "actors-c/Makefile",
@@ -8,6 +8,7 @@
 "actors-c/actor.h",
 "actors-c/test/test.h",
 "actors-c/test/test_01_attori.c",
+"actors-c/test/test_02_blocchi.c",
 "bst.c",
 "bst2.c",
 "chord-pratt/benchmarks.csv",
