@@ -418,9 +418,58 @@
         "actor-model/poll-epoll-kqueue"
       ],
       "difficulty": 2
+    },
+    {
+      "id": "actor-model/c-mailbox-giri",
+      "title": "Attori in C: mailbox, giri e copie",
+      "summary": "Tappa 1 di actors-c: un attore è uno stato in prestito, una mailbox ring buffer di Message per valore (una allocazione per attore, nessuna malloc per invio) e un comportamento, cioè un puntatore a funzione nella struct. system_run consegna a giri: al massimo un messaggio per attore, in ordine di nascita. Il messaggio viene copiato in una variabile locale e tolto dalla mailbox prima di chiamare il comportamento. Nell'assembly ARM64 a -O2: le funzioni static diventano inline, una struct di 24 byte viaggia per indirizzo, il % diventa udiv + msub (csinc con l'invariante, and con una potenza di 2) e il comportamento si chiama con blr. I test usano solo capacità potenze di 2, quindi non vedono un arrotondamento; i leak si cercano con leaks.",
+      "turns": [],
+      "projects": [
+        "actors-c"
+      ],
+      "code_refs": [
+        "actors-c/actor.c",
+        "actors-c/actor.h",
+        "actors-c/test/test_01_attori.c",
+        "actors-c/README.md"
+      ],
+      "related": [
+        "actor-model/actor-basics",
+        "actor-model/dispatch-loop-mailbox",
+        "actor-model/fsm-transition",
+        "actor-model/js-event-loop-microtask",
+        "actor-model/poll-event-loop",
+        "actor-model/erlang-xstate",
+        "audio/ring-buffer",
+        "sicp-streams/c-arena"
+      ],
+      "difficulty": 2
     }
   ],
   "projects": [
+    {
+      "id": "actors-c",
+      "title": "Attori in C: push, pull e backpressure (percorso a tappe)",
+      "path": "actors-c/actor.c, actors-c/actor.h, actors-c/test/",
+      "status": "in-progress",
+      "last_modified": "2026-12-20",
+      "build": "cd actors-c && make t1 (binari in $TMPDIR/actors-c, -O0 + ASan/UBSan, un processo per test)",
+      "run": "cd actors-c && make test → 9/9 (tappa 1); leak: programma di prova senza ASan + leaks --atExit → 0 leak",
+      "works": [
+        "tappa 1: Actor con comportamento (puntatore a funzione), stato in prestito e mailbox ring buffer di Message per valore (un'allocazione per attore, indici aggiornati con un if invece del %); System con array di attori in ordine di nascita; system_run a giri (al massimo un messaggio per attore, copia locale e dequeue prima del comportamento); actor_become; system_free completo, 0 leak con leaks"
+      ],
+      "missing": [
+        "tappe 2-5 da preparare; tappa 6 (Breeze) nel README, da fare dopo il player",
+        "i test della tappa 1 usano solo capacità potenze di 2: un arrotondamento della capacità non verrebbe scoperto"
+      ],
+      "next_step": "Tappa 2: blocchi da 4 KB che passano di mano senza copia: chi li possiede, chi li libera se actor_send restituisce false, cosa succede a quelli rimasti nelle mailbox in system_free.",
+      "concepts": [
+        "actor-model/c-mailbox-giri",
+        "actor-model/actor-basics",
+        "actor-model/dispatch-loop-mailbox",
+        "actor-model/fsm-transition"
+      ]
+    },
     {
       "id": "audio-player-actor",
       "title": "Audio player HLS ad attori (event loop single thread)",
@@ -694,6 +743,102 @@
       "q": "Disegna la transizione del Network coordinator con RETRY, incluso STOP durante l'attesa e un TIME_ELAPSED vecchio.",
       "concept": "actor-model/network-coordinator-retry",
       "difficulty": 3
+    },
+    {
+      "q": "Mailbox piena: perché in un ciclo con un thread solo `actor_send` non può aspettare che si liberi posto? Cosa rischia Erlang con le mailbox illimitate? Cosa può fare un mittente che riceve `false`?",
+      "concept": "actor-model/c-mailbox-giri",
+      "difficulty": 2,
+      "a": "Il posto si libera solo quando `system_run` consegna un messaggio al destinatario, e `system_run` gira sullo **stesso** thread che starebbe aspettando: non sarebbe un'attesa lunga ma un deadlock, perché quello che aspetti non può più succedere. Erlang non blocca mai il mittente: la mailbox di un processo lento cresce senza limite, la latenza cresce con lei (ogni messaggio aspetta tutti quelli davanti), il `receive` selettivo scorre una coda sempre più lunga, e alla fine la memoria finisce e cade l'intero nodo. Soprattutto il produttore non riceve nessun segnale che il consumatore è lento. Con `false` il mittente può riprovare più tardi (ma deve tenere il messaggio da qualche parte: se quel buffer è limitato il problema si sposta, se è illimitato si torna a Erlang), buttarlo (accettabile per dati che invecchiano, come un frame audio in ritardo) oppure rallentare e produrre solo quando il destinatario chiede (la demand della tappa 3)."
+    },
+    {
+      "q": "Run to completion: perché dentro un comportamento non servono mutex? Cosa succede agli altri attori se un comportamento calcola per un secondo? Come si chiama il problema nel browser, e come lo risolve un attore?",
+      "concept": "actor-model/c-mailbox-giri",
+      "difficulty": 1,
+      "a": "Servono due condizioni insieme: un solo thread esegue tutti i comportamenti, uno alla volta e fino in fondo, e lo stato di un attore lo tocca solo il suo comportamento. Nessun altro codice gira a metà di un comportamento, quindi nessuno vede uno stato a metà. Il prezzo è che un comportamento lento ferma tutti: `system_run` non passa all'attore successivo finché il comportamento non ritorna. Nel browser è un *long task* (oltre 50 ms): la pagina non risponde a click e scroll e le animazioni si fermano. La soluzione è la stessa nei due mondi: spezzare il lavoro. Un attore fa un pezzo e si manda un messaggio \"continua\", e per l'equità gli altri attori ricevono un messaggio fra un pezzo e l'altro (nel browser si usa `setTimeout` o `scheduler.yield()`). Oppure il calcolo va su un altro thread, per esempio un web worker, che è a sua volta un attore."
+    },
+    {
+      "q": "La copia: cosa succederebbe se la mailbox tenesse un puntatore al messaggio del mittente invece di una copia? E un messaggio con 4 KB di audio?",
+      "concept": "actor-model/c-mailbox-giri",
+      "difficulty": 2,
+      "a": "Il messaggio del mittente di solito è una variabile locale o un letterale `(Message){...}` sul suo stack. Quando la funzione che ha chiamato `actor_send` ritorna, il puntatore nella mailbox punta a memoria morta, e il destinatario lo leggerebbe giri dopo (`stack-use-after-return`, che il Makefile fa scoprire ad ASan con `detect_stack_use_after_return=1`). Se invece la variabile sopravvive e il mittente la riusa per il messaggio successivo, il destinatario legge il messaggio cambiato: due attori condividono memoria modificabile, cioè proprio quello che il modello vieta. Con 4 KB, copiare a ogni invio costa (azzerare, copiare nella mailbox, copiare fuori, più 4 KB per ogni slot anche vuoto). Si passa allora un puntatore al blocco, ma serve una regola di **possesso**: dopo l'invio il blocco è del destinatario e il mittente non lo tocca più; se `actor_send` restituisce `false` resta del mittente, che deve liberarlo; i blocchi ancora nella mailbox alla fine li libera `system_free`. È la tappa 2, come `postMessage(m, [buffer])` nel browser, che trasferisce l'`ArrayBuffer`."
+    },
+    {
+      "q": "Equità: perché a ogni giro un messaggio per attore e non tutta la mailbox?",
+      "concept": "actor-model/c-mailbox-giri",
+      "difficulty": 2,
+      "a": "Con \"svuota tutta la mailbox\", un attore che per ogni messaggio se ne manda un altro (il test \"nessuno resta a digiuno\") non la svuota mai. Il ciclo resta fermo su di lui, gli altri attori non ricevono più niente (*starvation*) e `system_run` non ritorna più: il giro non finisce, e `max_rounds` conta solo giri finiti. Con un messaggio per attore a giro, ogni attore con messaggi viene servito una volta per giro, e la sua attesa è limitata dal numero di attori, qualunque cosa facciano gli altri. È l'idea del round robin di uno scheduler."
+    },
+    {
+      "q": "Ordine: A manda m1 a C, poi B manda m2 a C. C li riceve in quest'ordine? E se A e B fossero su due macchine?",
+      "concept": "actor-model/c-mailbox-giri",
+      "difficulty": 2,
+      "a": "Qui sì: un thread solo esegue i due invii uno dopo l'altro e la mailbox è FIFO. Su due macchine no: i messaggi viaggiano su strade diverse con ritardi diversi. Erlang garantisce l'ordine solo fra una coppia mittente–destinatario: se A mandasse sia m1 sia m2 a C, arriverebbero in ordine anche fra due nodi; fra due mittenti diversi non garantisce niente, neanche in locale. Un attore che dipende dall'ordine fra mittenti diversi è fragile: se serve un ordine, deve imporlo un protocollo (per esempio m2 parte solo dopo la risposta a m1)."
+    },
+    {
+      "q": "`actor_become` o una variabile di stato con uno `switch`: cosa cambia per chi legge e per chi aggiunge uno stato? Quale per il Network coordinator?",
+      "concept": "actor-model/c-mailbox-giri",
+      "difficulty": 2,
+      "a": "Con lo `switch` tutta la macchina sta in una funzione: la vedi intera, ma cresce a ogni stato, e ogni stato vede anche i messaggi che non lo riguardano. Con `become` ogni stato è una funzione che gestisce solo i messaggi che lì hanno senso; aggiungere uno stato vuol dire aggiungere una funzione e le transizioni che ci portano, senza toccare le altre. È il pattern State (polimorfismo: il comportamento cambia senza cambiare il tipo). In C è un puntatore a funzione nella struct: `actor_become` scrive un indirizzo diverso e `system_run` lo chiama con `blr`. Il prezzo: la macchina è sparsa su più funzioni (serve un diagramma), e un messaggio da gestire in ogni stato (STOP) va ripetuto o messo in una funzione comune. I dati restano nello `state` dell'attore: `become` cambia solo il modo di reagire. Per il Network coordinator, con 5 macro-stati e il RETRY, `become` funziona bene: RETRY è uno stato che ignora i dati e aspetta solo `TIME_ELAPSED` o STOP. È il modo in cui si scrivono le macchine a stati in Erlang (una funzione con `receive` per stato, `gen_statem`) e in XState."
+    },
+    {
+      "q": "Quando si ferma: nel player tastiera, socket e timer non sono attori. Da dove arrivano i loro messaggi, e cosa deve fare il ciclo quando non c'è niente da consegnare?",
+      "concept": "actor-model/c-mailbox-giri",
+      "difficulty": 2,
+      "a": "Arrivano dal ciclo stesso: il ciclo chiede al sistema operativo quali file descriptor sono pronti (`poll` su stdin e sul socket) e quale timer è scaduto, e trasforma ogni evento in un messaggio all'attore giusto. Quando le mailbox sono vuote il ciclo non deve fermarsi (`system_run` ritornerebbe e il player finirebbe), né girare a vuoto (100% di CPU): deve **dormire** dentro `poll`, con un timeout pari al tempo che manca al prossimo timer, e svegliarsi quando arriva un tasto, arrivano byte dal socket o scade il timer. È l'event loop del browser, che dorme finché non arriva un evento. È la tappa 5."
+    },
+    {
+      "q": "I test non controllano che `system_free` liberi tutto: come lo verifichi?",
+      "concept": "actor-model/c-mailbox-giri",
+      "difficulty": 1,
+      "a": "Con un programma di prova che crea qualche attore, lascia messaggi nelle mailbox, fa un giro di `system_run` e chiama `system_free`, compilato **senza** ASan e lanciato con `leaks --atExit -- ./prog`. Il programma non deve allocare altro, così ogni leak è colpa della libreria. I test girano con `detect_leaks=0` perché su macOS ASan non cerca i leak. Il primo `system_free` liberava gli attori e i messaggi in attesa, ma non l'array della mailbox, l'array degli attori e il `System`: 4 leak per 160 byte, invisibili ai 9 test. Regola: ogni `malloc`/`realloc` deve avere il suo `free`, e conviene fare l'elenco a coppie."
+    },
+    {
+      "q": "Mailbox: un `malloc` per ogni messaggio (`Message **`), un array di `Message` per valore o un array flessibile? Perché non sullo stack o con delle `#define` di capacità?",
+      "concept": "actor-model/c-mailbox-giri",
+      "difficulty": 2,
+      "a": "Un `malloc` per invio costa una chiamata all'allocatore a ogni `actor_send`, una `free` a ogni consegna, e un `exit` se la memoria finisce in mezzo a una send. La capacità è già nota in `actor_new`: si alloca una volta un array di `capacity` elementi di tipo `Message` (non `Message *`), e invio e consegna diventano copie di 24 byte, senza allocazioni. In alternativa, un array flessibile `Message mailbox[];` come ultimo campo di `Actor`, con `xmalloc(sizeof(Actor) + capacity * sizeof(Message))`: una sola allocazione per attore e dati vicini all'intestazione. Deve stare in fondo perché `sizeof` non lo conta. Lo stack non va: un array dichiarato in `actor_new` muore quando la funzione ritorna, mentre l'attore deve vivere fino a `system_free`. Le `#define` nemmeno: le capacità le decide chi chiama, mentre il programma gira, e `actor.c` si compila senza sapere quanti attori ci saranno. La domanda giusta non era \"stack o heap\" ma \"quante allocazioni, e quando\"."
+    },
+    {
+      "q": "Le funzioni `static` `message_enqueue`/`message_dequeue` aggiungono overhead? Cosa succede a un `Message` passato per valore su ARM64?",
+      "concept": "actor-model/c-mailbox-giri",
+      "difficulty": 3,
+      "a": "Si misura invece di indovinare. Con `nm` sul file oggetto, a `-O0` ci sono `_message_enqueue` e `_message_dequeue`; a `-O2` spariscono, perché il compilatore le copia dentro chi le chiama (*inlining*). A `-O2` l'assembly di `actor_send` fa una sola copia, dal messaggio allo slot (`ldr q0` + `ldr x11`, poi due `str`: 16 + 8 byte, usando il registro SIMD da 128 bit). Le funzioni piccole e `static` sono gratis, e si tengono perché danno un nome alle operazioni. Le copie che contano dipendono dal design (una in entrata, una in uscita), non dalle funzioni. Su ARM64 (AAPCS64) una struct più grande di 16 byte non viaggia nei registri: il chiamante la scrive sul suo stack e passa l'indirizzo in `x1`. Con un campo `char data[4096]`, il chiamante sposta lo stack di 4128 byte e chiama `bzero` (i campi non nominati di un letterale valgono 0), e `actor_send` chiama `memmove` su 4120 byte: oltre una certa dimensione le copie diventano funzioni di libreria, non centinaia di `str`."
+    },
+    {
+      "q": "In `system_run`, perché copiare il messaggio in una variabile locale e toglierlo dalla mailbox prima di chiamare il comportamento? Perché non passare direttamente `&mailbox[head]` dopo aver avanzato `head`?",
+      "concept": "actor-model/c-mailbox-giri",
+      "difficulty": 2,
+      "a": "Togliere prima libera il posto: un comportamento che risponde a se stesso con la mailbox piena trova spazio (test \"ricevere un messaggio libera il suo posto\"); con l'ordine inverso la `send` restituirebbe `false`. La copia locale serve perché lo slot appena liberato può essere riscritto **mentre** il comportamento gira. Se la mailbox era piena, `tail` coincide con il vecchio `head`: un `actor_send` a se stesso scrive proprio nello slot che il comportamento sta leggendo, e dopo la send `m` contiene il messaggio nuovo. ASan non se ne accorge, perché la memoria è valida: sono solo dati sbagliati. La copia costa 24 byte; nell'assembly sono due `str` sullo stack, poi `mov x1, sp` e `blr x8`, la chiamata attraverso il puntatore `a->behavior` letto all'offset 8."
+    },
+    {
+      "q": "Perché a `-O0` il compilatore tiene ogni variabile sullo stack? Il debugger non sa leggere i registri?",
+      "concept": "actor-model/c-mailbox-giri",
+      "difficulty": 1,
+      "a": "Li sa leggere (`register read` in lldb). Il motivo è che a `-O0` ogni variabile ha un posto fisso per tutta la funzione, e ogni riga C diventa un blocco a sé che legge dallo stack, calcola e riscrive. Così il debugger sa sempre dove trovare una variabile, ci si può fermare su ogni riga, e un valore cambiato con `p x = 3` vale dalla riga dopo. A `-O2` una variabile passa da un registro all'altro, a volte sparisce (le funzioni inline) e le righe si mescolano: lldb risponde `<variable not available>` e i passi saltano avanti e indietro nel sorgente. Al debugger serve un posto **stabile**, non per forza la memoria."
+    },
+    {
+      "q": "Perché il compilatore non toglie da solo il `%` di `(tail + 1) % capacity`? Cosa diventano `% 8`, `% 10` e il tuo `if`?",
+      "concept": "actor-model/c-mailbox-giri",
+      "difficulty": 3,
+      "a": "Perché non conosce `capacity` (la sceglie chi chiama `actor_new`, mentre il programma gira) e deve dare il risultato giusto per qualsiasi `tail`, anche 100 con capacità 4. Con un divisore variabile resta `udiv` + `msub` (ARM non ha un'istruzione per il resto: calcola `a - (a / b) * b`), ed è l'istruzione più lenta di `actor_send`. Con un divisore costante clang semplifica: `% 8` diventa `and x0, x8, #0x7`, `% 10` una moltiplicazione per un numero magico (`umulh`) più uno shift. Tu invece sai una cosa che il compilatore non sa, un **invariante**: `tail` parte da 0 e cresce di 1, quindi sta sempre fra 0 e `capacity - 1`. Il `%` cambia qualcosa solo quando `tail == capacity - 1`, e lì il risultato è sempre 0. Scritto come `if (tail < capacity - 1) tail++; else tail = 0;`, a `-O2` diventa una sola istruzione senza salti: `csinc x10, xzr, x11, hs` (vale 0 se `tail >= capacity - 1`, altrimenti `tail + 1`; `hs` è il `>=` senza segno). Per un messaggio la differenza non si nota: la domanda è cosa sa il compilatore e cosa sai tu."
+    },
+    {
+      "q": "Come si calcolano resto e quoziente di una divisione per una potenza di 2 con le operazioni sui bit? Perché non funziona con 10?",
+      "concept": "actor-model/c-mailbox-giri",
+      "difficulty": 1,
+      "a": "Per `2^k`: resto `x & (2^k - 1)`, quoziente `x >> k`. `13 = 1101`: `1101 & 0111 = 101 = 5`, `1101 >> 3 = 1`. `100 = 1100100`: `>> 2` dà `11001 = 25`, `& 11` dà 0. È come in base 10 con 1000: `4721 % 1000` sono le ultime 3 cifre (721), `4721 / 1000` è quello che resta togliendole (4), perché ogni cifra più a sinistra vale un multiplo di 1000. Funziona solo con le potenze di 2, perché solo `2^k - 1` è una fila di uni: `13 & 9 = 1101 & 1001 = 9`, ma `13 % 10 = 3`. Hack non ha lo shift; in ARM è `lsr` (`lsl` sposta a sinistra, cioè moltiplica per `2^k`)."
+    },
+    {
+      "q": "Se `actor_new` arrotondasse la capacità alla potenza di 2 successiva (per usare `& (capacity - 1)`), cosa cambierebbe? Che test lo scopre, e perché quelli esistenti no?",
+      "concept": "actor-model/c-mailbox-giri",
+      "difficulty": 2,
+      "a": "Chi chiede 5 posti ne avrebbe 8: il sesto `actor_send` restituirebbe `true`, contro il contratto (\"se è piena restituisce false\"), e chi usa la capacità come limite (la backpressure della tappa 3) sbaglierebbe i conti. Chi ne chiede 1025 ne avrebbe 2048, quasi il doppio della memoria (con messaggi da 4120 byte, circa 4 MB in più per un solo attore). Si scopre da fuori, perché `Actor` è opaca: capacità 5, 6 invii, i primi 5 `true` e il sesto `false`. Il limite giusto è capacità + 1: controlla il contratto senza indovinare il bug, scopre qualsiasi mailbox più grande (arrotondata a 8, a 16 o che cresce) e fa finire il test anche se il codice è sbagliato. I test della tappa 1 usano solo capacità 1, 2, 4, 8, 16, già potenze di 2: lì l'arrotondamento non cambia niente e nessun test può vederlo. I valori speciali per il codice nascondono i bug: un buon test usa anche valori non speciali."
+    },
+    {
+      "q": "Tre attori nati nell'ordine A, B, C. In un giro A manda un messaggio a C e uno a se stesso: quale arriva nello stesso giro? E se C fosse nato prima di A?",
+      "concept": "actor-model/c-mailbox-giri",
+      "difficulty": 2,
+      "a": "Il `for` di `system_run` visita gli attori in ordine di nascita. A è in posizione 0, C in posizione 2: quando A manda a C il ciclo deve ancora arrivarci, quindi C riceve nello stesso giro; A è già stato servito, quindi il messaggio a se stesso arriva al giro dopo. Il limite non riguarda quanti messaggi un attore **manda** (A ne ha mandati due) ma quanti ne **riceve**. Se C fosse nato prima di A, il ciclo l'avrebbe già superato e il messaggio arriverebbe al giro dopo. Il contratto di Equità vale in tutti e due i casi: promette al massimo un messaggio per attore a giro, non in quale giro arriva un messaggio. Quello dipende dall'ordine di nascita, che chi scrive un attore non vede. Un attore non deve dare per scontato che un messaggio sia già arrivato: se ha bisogno di saperlo, aspetta una risposta (`m->from`, come nel ping pong)."
     }
   ]
 }

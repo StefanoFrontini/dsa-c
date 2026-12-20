@@ -11,59 +11,146 @@
     abort();                                                                   \
   } while (0)
 
+/*  Allocation wrappers */
+
+static void *xmalloc(size_t size) {
+  void *ptr = malloc(size);
+  if (ptr == NULL) {
+    fprintf(stderr, "Out of memory allocation %zu bytes\n", size);
+    exit(1);
+  }
+  return ptr;
+}
+
+static void *xrealloc(void *p, size_t new_size) {
+  void *ptr = realloc(p, new_size);
+  if (ptr == NULL) {
+    fprintf(stderr, "Out of memory allocation %zu bytes\n", new_size);
+    exit(1);
+  }
+  return ptr;
+}
+
 /* -------------------------------------------------------------------------
  * Tappa 1 — attori, mailbox e il ciclo che consegna i messaggi
  * ------------------------------------------------------------------------- */
 
 /* Tappa 1: definisci qui le due struct. */
 struct Actor {
-  int todo;
+  const char *name;
+  Behavior behavior;
+  void *state;
+  size_t mailbox_capacity;
+  Message *mailbox_array;
+  size_t mailbox_head;
+  size_t mailbox_tail;
+  size_t mailbox_len;
 };
 
 struct System {
-  int todo;
+  Actor **array;
+  size_t len;
 };
 
 System *system_new(void) {
-  TODO(1);
+  System *sys = xmalloc(sizeof(System));
+  sys->array = NULL;
+  sys->len = 0;
+  return sys;
 }
 
-Actor *actor_new(System *sys, const char *name, Behavior behavior, void *state, size_t mailbox_capacity) {
-  (void)sys, (void)name, (void)behavior, (void)state, (void)mailbox_capacity;
-  TODO(1);
+static void actor_push(System *sys, Actor *a) {
+  sys->array = xrealloc(sys->array, sizeof(Actor *) * (sys->len + 1));
+  sys->array[sys->len] = a;
+  sys->len++;
+}
+
+Actor *actor_new(System *sys, const char *name, Behavior behavior, void *state,
+                 size_t mailbox_capacity) {
+  Actor *a = xmalloc(sizeof(Actor));
+  a->name = name;
+  a->behavior = behavior;
+  a->state = state;
+  a->mailbox_capacity = mailbox_capacity;
+  a->mailbox_array = xmalloc(sizeof(Message) * mailbox_capacity);
+  a->mailbox_head = 0;
+  a->mailbox_tail = 0;
+  a->mailbox_len = 0;
+  // ownership passa a system
+  actor_push(sys, a);
+  return a;
+}
+
+static void message_enqueue(Actor *a, Message m) {
+  a->mailbox_array[a->mailbox_tail] = m;
+  if (a->mailbox_tail < a->mailbox_capacity - 1) {
+    a->mailbox_tail++;
+  } else {
+    a->mailbox_tail = 0;
+  }
+  a->mailbox_len++;
+}
+
+static Message message_dequeue(Actor *a) {
+  Message m = a->mailbox_array[a->mailbox_head];
+
+  if (a->mailbox_head < a->mailbox_capacity - 1) {
+    a->mailbox_head++;
+  } else {
+    a->mailbox_head = 0;
+  }
+  a->mailbox_len--;
+  return m;
 }
 
 bool actor_send(Actor *to, Message m) {
-  (void)to, (void)m;
-  TODO(1);
+  if (to->mailbox_len == to->mailbox_capacity) return false;
+  message_enqueue(to, m);
+  return true;
 }
 
 void actor_become(Actor *a, Behavior behavior) {
-  (void)a, (void)behavior;
-  TODO(1);
+  a->behavior = behavior;
 }
 
 void *actor_state(const Actor *a) {
-  (void)a;
-  TODO(1);
+  return a->state;
 }
 
 const char *actor_name(const Actor *a) {
-  (void)a;
-  TODO(1);
+  return a->name;
 }
 
 size_t actor_pending(const Actor *a) {
-  (void)a;
-  TODO(1);
+  return a->mailbox_len;
 }
 
 size_t system_run(System *sys, size_t max_rounds) {
-  (void)sys, (void)max_rounds;
-  TODO(1);
+  bool is_running = true;
+  size_t rounds = 0;
+  size_t messages = 0;
+  while (is_running && rounds < max_rounds) {
+    is_running = false;
+    for (size_t i = 0; i < sys->len; i++) {
+      Actor *a = sys->array[i];
+      if (a->mailbox_len > 0) {
+        is_running = true;
+        Message m = message_dequeue(a);
+        a->behavior(a, &m);
+        messages++;
+      }
+    }
+    rounds++;
+  }
+  return messages;
 }
 
 void system_free(System *sys) {
-  (void)sys;
-  TODO(1);
+  for (size_t i = 0; i < sys->len; i++) {
+    Actor *a = sys->array[i];
+    free(a->mailbox_array);
+    free(a);
+  }
+  free(sys->array);
+  free(sys);
 }

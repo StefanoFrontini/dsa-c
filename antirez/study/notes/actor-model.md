@@ -228,6 +228,16 @@ Chiusura su Chrome (processi, Mojo, web worker, wasm: 267-269). Il codice risult
   `postMessage` come mailbox, Transferable per non copiare i buffer.
 - Turni: 249, 267-269
 
+### Attori in C: mailbox, giri e copie
+- Cos'è: la tappa 1 di `actors-c/`. Un attore è uno stato **in prestito** (`void *state`, resta di chi chiama), una mailbox e un comportamento, cioè un puntatore a funzione nella struct (`actors-c/actor.c:39`): `actor_become` scrive un indirizzo diverso, e `system_run` lo chiama con `blr`. Il sistema tiene gli attori in un array che cresce, in ordine di nascita.
+- **La mailbox**: ring buffer con l'indice del più vecchio, quello del primo posto libero e un contatore, che distingue "piena" da "vuota". Il primo tentativo aveva un array di `Message *` con un `malloc` per ogni `actor_send` e una `free` a ogni consegna. Poi è diventato un array di `Message` per valore, allocato una volta in `actor_new`: invio e consegna sono copie di 24 byte. L'alternativa è un array flessibile in fondo ad `Actor` (una sola allocazione per attore). Lo stack e delle `#define` di capacità non vanno: l'attore vive fino a `system_free`, e le capacità le decide chi chiama mentre il programma gira.
+- **`system_run`** (`actors-c/actor.c:128`): a ogni giro ogni attore con messaggi riceve il più vecchio, uno solo, e un giro in cui nessuno riceve niente ferma il ciclo. Il messaggio viene **copiato in una variabile locale e tolto dalla mailbox prima** di chiamare il comportamento (`actor.c:138`): così una risposta a se stesso trova posto anche se la mailbox era piena, e non riscrive lo slot che il comportamento sta leggendo (con la mailbox piena, `tail` coincide con il vecchio `head`). Un messaggio per un attore che nel `for` viene dopo arriva nello stesso giro, uno per un attore già servito al giro dopo: il momento della consegna dipende dall'ordine di nascita, e il contratto promette solo "al massimo uno a giro".
+- **Nell'assembly** (ARM64, `cc -O2 -S`): `message_enqueue`/`message_dequeue` sono `static` e diventano inline (con `nm` ci sono a `-O0`, a `-O2` spariscono); `actor_send` fa una sola copia (`ldr q0` + `ldr x11`, due `str`). Una struct di più di 16 byte viaggia per indirizzo (AAPCS64): il chiamante la scrive sul suo stack e passa `x1`. Con `char data[4096]` dentro `Message`: 4128 byte di stack, `bzero` nel chiamante (i campi non nominati di un letterale valgono 0) e `memmove` di 4120 byte in `actor_send`. Dopo una `str` attraverso un puntatore il compilatore rilegge `capacity`, perché non può escludere l'aliasing. A `-O0` ogni variabile ha un posto fisso sullo stack: è quello che serve al debugger.
+- **Il modulo**: `(tail + 1) % capacity` con un divisore variabile diventa `udiv` + `msub`, l'istruzione più lenta di `actor_send`. Con un divisore costante clang semplifica: `% 8` diventa `and #0x7`, `% 10` una moltiplicazione per un numero magico (`umulh`) più `lsr`. L'invariante `0 <= tail < capacity` lo conosce solo chi scrive il codice: `if (tail < capacity - 1) tail++; else tail = 0;` diventa `csinc x10, xzr, x11, hs`, senza salti. Potenze di 2: `x & (2^k - 1)` è il resto, `x >> k` il quoziente; arrotondare la capacità per usare la maschera cambierebbe il contratto (5 posti chiesti diventano 8, e il sesto invio restituisce `true`).
+- **Test e valori speciali**: i test della tappa usano solo capacità 1, 2, 4, 8, 16, già potenze di 2, quindi non vedono un arrotondamento. Il test giusto è capacità 5 e 6 invii (capacità + 1): controlla il contratto, non indovina il bug, e finisce anche se il codice è sbagliato.
+- **Leak**: i test girano con `detect_leaks=0`. Il primo `system_free` dimenticava l'array della mailbox, l'array degli attori e il `System`: 4 leak per 160 byte con `leaks --atExit`, invisibili ai 9 test. Dopo la correzione, 0 leak.
+- Test: `actors-c/test/test_01_attori.c` (9 test, `make t1`), 9/9 e 0 leak con `leaks` il 2026-12-20.
+
 ## Possibili errori o imprecisioni di Gemini
 - 214: "99 thread = quasi 1 GB di RAM": lo stack (512 KB-8 MB) è memoria **virtuale riservata**, le pagine vengono
   usate solo se toccate. Anche "la memoria si corrompe se head e tail si toccano nello stesso ciclo di clock" è
@@ -299,3 +309,19 @@ Chiusura su Chrome (processi, Mojo, web worker, wasm: 267-269). Il codice risult
 13. Quando conviene `epoll`/`kqueue` rispetto a `poll`? Perché per il player basta `poll`?
 14. Web worker, wasm, processo renderer: chi è un thread, chi è un processo, chi nessuno dei due?
 15. Disegna `(stato, evento) → (nuovo stato, messaggi)` per il Network coordinator con RETRY, incluso lo STOP durante l'attesa e il `TIME_ELAPSED` vecchio.
+16. Mailbox piena: perché in un ciclo con un thread solo `actor_send` non può aspettare che si liberi posto? Cosa rischia Erlang con le mailbox illimitate? Cosa può fare un mittente che riceve `false`?
+17. Run to completion: perché dentro un comportamento non servono mutex? Cosa succede agli altri attori se un comportamento calcola per un secondo? Come si chiama il problema nel browser, e come lo risolve un attore?
+18. La copia: cosa succederebbe se la mailbox tenesse un puntatore al messaggio del mittente invece di una copia? E un messaggio con 4 KB di audio?
+19. Equità: perché a ogni giro un messaggio per attore e non tutta la mailbox?
+20. Ordine: A manda m1 a C, poi B manda m2 a C. C li riceve in quest'ordine? E se A e B fossero su due macchine?
+21. `actor_become` o una variabile di stato con uno `switch`: cosa cambia per chi legge e per chi aggiunge uno stato? Quale per il Network coordinator?
+22. Quando si ferma: nel player tastiera, socket e timer non sono attori. Da dove arrivano i loro messaggi, e cosa deve fare il ciclo quando non c'è niente da consegnare?
+23. I test non controllano che `system_free` liberi tutto: come lo verifichi?
+24. Mailbox: un `malloc` per ogni messaggio (`Message **`), un array di `Message` per valore o un array flessibile? Perché non sullo stack o con delle `#define` di capacità?
+25. Le funzioni `static` `message_enqueue`/`message_dequeue` aggiungono overhead? Cosa succede a un `Message` passato per valore su ARM64?
+26. In `system_run`, perché copiare il messaggio in una variabile locale e toglierlo dalla mailbox prima di chiamare il comportamento? Perché non passare direttamente `&mailbox[head]` dopo aver avanzato `head`?
+27. Perché a `-O0` il compilatore tiene ogni variabile sullo stack? Il debugger non sa leggere i registri?
+28. Perché il compilatore non toglie da solo il `%` di `(tail + 1) % capacity`? Cosa diventano `% 8`, `% 10` e il tuo `if`?
+29. Come si calcolano resto e quoziente di una divisione per una potenza di 2 con le operazioni sui bit? Perché non funziona con 10?
+30. Se `actor_new` arrotondasse la capacità alla potenza di 2 successiva (per usare `& (capacity - 1)`), cosa cambierebbe? Che test lo scopre, e perché quelli esistenti no?
+31. Tre attori nati nell'ordine A, B, C. In un giro A manda un messaggio a C e uno a se stesso: quale arriva nello stesso giro? E se C fosse nato prima di A?
