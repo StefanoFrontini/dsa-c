@@ -459,7 +459,7 @@
         "tappa 1: Actor con comportamento (puntatore a funzione), stato in prestito e mailbox ring buffer di Message per valore (un'allocazione per attore, indici aggiornati con un if invece del %); System con array di attori in ordine di nascita; system_run a giri (al massimo un messaggio per attore, copia locale e dequeue prima del comportamento); actor_become; system_free completo, 0 leak con leaks"
       ],
       "missing": [
-        "tappe 2-5 da preparare; tappa 6 (Breeze) nel README, da fare dopo il player",
+        "tappe 2-6 da preparare (blocchi, demand, stream in un attore, terminale, rete non bloccante); poi ring buffer SPSC e player; tappa 7 (Breeze) nel README, da fare dopo il player",
         "i test della tappa 1 usano solo capacità potenze di 2: un arrotondamento della capacità non verrebbe scoperto"
       ],
       "next_step": "Tappa 2: blocchi da 4 KB che passano di mano senza copia: chi li possiede, chi li libera se actor_send restituisce false, cosa succede a quelli rimasti nelle mailbox in system_free.",

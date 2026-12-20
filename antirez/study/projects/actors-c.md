@@ -4,7 +4,8 @@ Path: `actors-c/actor.c`, `actors-c/actor.h`, `actors-c/test/` · Percorso: `act
 ## Cosa fa
 Lo scheletro di un'architettura ad attori in C, a tappe: un ciclo in un thread solo che consegna messaggi ad attori
 con stato privato e mailbox limitate. Seguiranno blocchi di dati che passano di mano, la demand fra produttore e
-consumatore (backpressure), uno stream dentro un attore e il mondo esterno con `poll`. Alla fine lo scheletro torna nel
+consumatore (backpressure), uno stream dentro un attore, il terminale (tastiera, timer e un renderer con le
+statistiche) e la rete non bloccante (HTTP incrementale, poi TLS). Alla fine lo scheletro torna nel
 player ad attori ([audio-player-actor](audio-player-actor.md)). Le firme sono in `actors-c/actor.h`, i corpi in
 `actors-c/actor.c` li scrive Stefano. Concetti e domande di autoverifica (con le risposte) nell'area
 [Actor model](../notes/actor-model.md).
@@ -29,8 +30,9 @@ Leak (i test girano con `detect_leaks=0`): un programma di prova che crea attori
   `actor_become`, `system_free` che libera mailbox, attori, array e sistema.
 
 ## Cosa manca
-- Tappe 2-5 da preparare (blocchi che passano di mano, demand, uno stream dentro un attore, `poll` e il mondo esterno);
-  la tappa 6 (verifica formale con Breeze) è già nel README, da fare dopo il player.
+- Tappe 2-6 da preparare (blocchi che passano di mano, demand, uno stream dentro un attore, il terminale con `poll`,
+  timer e un renderer, la rete non bloccante); poi un ring buffer SPSC progettato da solo e il player. La tappa 7
+  (verifica formale con Breeze) è già nel README, da fare dopo il player.
 - I test della tappa 1 usano solo capacità potenze di 2 (1, 2, 4, 8, 16): un arrotondamento della capacità non
   verrebbe scoperto (servirebbe capacità 5 con 6 invii).
 

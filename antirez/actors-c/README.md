@@ -43,20 +43,36 @@ Valgono le regole degli stream in C:
 
 ## Il percorso
 
-1. **Attori, mailbox e il ciclo che consegna i messaggi** (pronta).
+1. **Attori, mailbox e il ciclo che consegna i messaggi** (fatta).
 2. **Blocchi che passano di mano**: un messaggio che porta 4 KB di audio non si copia a ogni invio. Chi possiede il
    blocco, chi lo libera se la mailbox lo rifiuta, e cosa succede ai blocchi rimasti nelle mailbox alla fine.
 3. **Push, pull e demand**: un produttore veloce e un consumatore lento. Prima tutto push (cosa si rompe?), poi la
    demand: le mailbox restano limitate e non si perde niente.
 4. **Uno stream dentro un attore**: la pipeline della tappa 6 degli stream, su blocchi invece che su campioni (volume,
    `smooth`, un misuratore di livello), dentro un attore e mai fra due attori.
-5. **Il mondo esterno**: la tastiera, i socket e i timer non sono attori. `poll` li trasforma in messaggi, e una rete
-   finta e lenta mette alla prova la demand. Poi il ritorno al player vero.
-6. **La verifica formale, con Breeze** (dopo il player ad attori): cosa vuol dire dimostrare che un pezzo di codice
-   rispetta una specifica, cosa aggiunge ai test e cosa no. [È già scritta qui sotto](#tappa-6--la-verifica-formale-con-breeze).
+5. **Il terminale: tastiera, timer e schermo**: la tastiera e i timer non sono attori. `poll` li trasforma in
+   messaggi; la tastiera in modo non canonico (`termios`, ripristinato anche con Ctrl-C); un attore *renderer* che
+   ridisegna al massimo 30 volte al secondo con i codici ANSI le statistiche (riempimento delle mailbox, demand),
+   separando "cosa mostrare" (una funzione `stato → stringa`, che si testa) da "come scriverlo". Un produttore finto
+   mostra la demand dal vivo.
+6. **La rete non bloccante**: un client HTTP come attore. `connect` che restituisce `EINPROGRESS`, `read` che dà i
+   byte che ci sono (mezzo header, tre risposte insieme), un parser **incrementale** come macchina a stati (con
+   `actor_become`), errori e chiusure a metà. I test usano un server finto locale che manda un byte alla volta, si
+   ferma o chiude: ogni caso difficile si ripete identico. Poi TLS (`SSL_ERROR_WANT_READ`, `SSL_pending`).
 
-Le tappe dalla 2 alla 5 le preparo quando arrivi lì, così le adattiamo a come hai scritto la tappa 1. La 6 è già
-scritta, ma i pezzi del player da verificare li scegliamo quando il player c'è.
+Dopo la tappa 6, prima del player:
+- **un pezzo progettato da solo**: il ring buffer di PCM fra decodifica e thread audio (un produttore, un
+  consumatore, atomici) con un pool di celle preallocato;
+- **il player ad attori, tutto tuo**: prima un breve documento di progetto (attori, messaggi, chi possiede ogni
+  blocco, dove agisce la demand), poi il codice. HLS e la rete vera (Radio 24) arrivano qui, con la UI della tappa 5.
+
+7. **La verifica formale, con Breeze** (dopo il player ad attori): cosa vuol dire dimostrare che un pezzo di codice
+   rispetta una specifica, cosa aggiunge ai test e cosa no. [È già scritta qui sotto](#tappa-7--la-verifica-formale-con-breeze).
+
+Le tappe dalla 2 alla 6 le preparo quando arrivi lì, così le adattiamo a come hai scritto le precedenti. Le tappe 1 e 2
+hanno firme e test già pronti; dalla 3 l'impalcatura si riduce: ti do l'obiettivo e i comportamenti attesi, e firme,
+contratti di proprietà e parte dei test li scrivi tu. La 7 è già scritta, ma i pezzi del player da verificare li
+scegliamo quando il player c'è.
 
 ---
 
@@ -119,15 +135,15 @@ Domande per te:
    coordinator, con i suoi 5 macro-stati e il RETRY?
 7. **Quando si ferma.** `system_run` si ferma quando le mailbox sono vuote. Nel player la tastiera, il socket e i
    timer non sono attori: da dove arrivano i loro messaggi, e cosa deve fare il ciclo quando non c'è niente da
-   consegnare? (Tappa 5.)
+   consegnare? (Tappe 5 e 6.)
 8. **Leak.** I test non controllano che `system_free` liberi tutto. Come lo verifichi? (Tappa 5 degli stream,
    domanda 7.)
 
 ---
 
-## Tappa 6 — La verifica formale, con Breeze
+## Tappa 7 — La verifica formale, con Breeze
 
-Da fare **dopo il player ad attori**. Non c'è niente da implementare in `actor.c` e non c'è `make t6`: qui scrivi
+Da fare **dopo il player ad attori**. Non c'è niente da implementare in `actor.c` e non c'è `make t7`: qui scrivi
 specifiche, un test esaustivo e un breve resoconto.
 
 ### L'idea
