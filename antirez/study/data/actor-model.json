@@ -467,6 +467,29 @@
         "sicp-streams/c-arena"
       ],
       "difficulty": 2
+    },
+    {
+      "id": "actor-model/c-blocchi-possesso",
+      "title": "Blocchi che passano di mano: possesso, prestito e refcount",
+      "summary": "Tappa 2 di actors-c: il messaggio porta un puntatore a un Block con refcount (intestazione e dati in una sola malloc, array flessibile). Inviare è un passaggio di mano (con false il riferimento resta al mittente), ricevere è un prestito (system_run rilascia dopo il comportamento, dalla copia locale), tenere o inoltrare è un block_retain. system_free rilascia i blocchi rimasti nelle mailbox. Precondizioni con assert, overflow di sizeof(Block) + size controllato con una sottrazione.",
+      "turns": [],
+      "projects": [
+        "actors-c"
+      ],
+      "code_refs": [
+        "actors-c/actor.c",
+        "actors-c/actor.h",
+        "actors-c/test/test_02_blocchi.c",
+        "actors-c/README.md"
+      ],
+      "related": [
+        "actor-model/c-mailbox-giri",
+        "actor-model/dispatch-loop-mailbox",
+        "actor-model/attori-eventi-pubsub",
+        "actor-model/chrome-workers-wasm",
+        "sicp-streams/c-arena"
+      ],
+      "difficulty": 2
     }
   ],
   "projects": [
@@ -475,19 +498,21 @@
       "title": "Attori in C: push, pull e backpressure (percorso a tappe)",
       "path": "actors-c/actor.c, actors-c/actor.h, actors-c/test/",
       "status": "in-progress",
-      "last_modified": "2026-12-20",
+      "last_modified": "2026-12-23",
       "build": "cd actors-c && make t1 (binari in $TMPDIR/actors-c, -O0 + ASan/UBSan, un processo per test)",
-      "run": "cd actors-c && make test → 9/9 (tappa 1); leak: programma di prova senza ASan + leaks --atExit → 0 leak",
+      "run": "cd actors-c && make test → 9/9 (tappa 1), 9/9 (tappa 2); leak: programma di prova senza ASan + leaks --atExit → 0 leak",
       "works": [
-        "tappa 1: Actor con comportamento (puntatore a funzione), stato in prestito e mailbox ring buffer di Message per valore (un'allocazione per attore, indici aggiornati con un if invece del %); System con array di attori in ordine di nascita; system_run a giri (al massimo un messaggio per attore, copia locale e dequeue prima del comportamento); actor_become; system_free completo, 0 leak con leaks"
+        "tappa 1: Actor con comportamento (puntatore a funzione), stato in prestito e mailbox ring buffer di Message per valore (un'allocazione per attore, indici aggiornati con un if invece del %); System con array di attori in ordine di nascita; system_run a giri (al massimo un messaggio per attore, copia locale e dequeue prima del comportamento); actor_become; system_free completo, 0 leak con leaks",
+        "tappa 2: Block con refcount e array flessibile (una sola malloc), block_new/retain/release/live; actor_send invariata; system_run rilascia il blocco dopo il comportamento, dalla copia locale; system_free rilascia i blocchi rimasti nelle mailbox; assert sulle precondizioni e controllo dell'overflow in block_new (NULL)"
       ],
       "missing": [
-        "tappe 2-6 da preparare (blocchi, demand, stream in un attore, terminale, rete non bloccante); poi ring buffer SPSC e player; tappa 7 (Breeze) nel README, da fare dopo il player",
+        "tappe 3-6 da preparare (demand, stream in un attore, terminale, rete non bloccante); poi ring buffer SPSC e player; tappa 7 (Breeze) nel README, da fare dopo il player",
         "i test della tappa 1 usano solo capacità potenze di 2: un arrotondamento della capacità non verrebbe scoperto"
       ],
-      "next_step": "Tappa 2: blocchi da 4 KB che passano di mano senza copia: chi li possiede, chi li libera se actor_send restituisce false, cosa succede a quelli rimasti nelle mailbox in system_free.",
+      "next_step": "Tappa 3: la demand fra produttore e consumatore (backpressure), con le firme e una parte dei test scritte da Stefano.",
       "concepts": [
         "actor-model/c-mailbox-giri",
+        "actor-model/c-blocchi-possesso",
         "actor-model/actor-basics",
         "actor-model/dispatch-loop-mailbox",
         "actor-model/fsm-transition",
@@ -893,6 +918,42 @@
       "concept": "actor-model/js-event-loop-microtask",
       "difficulty": 2,
       "a": "Risolvono problemi diversi. `await` risolve l'**attesa**: sospende la funzione, non il thread, e intanto i byte li riceve il browser. Il worker risolve il **calcolo**: una funzione che calcola per un secondo blocca la pagina anche con `await` davanti, perché gira per intero sul main thread prima che ci sia qualcosa da attendere. Per il player web il decoder va in un worker; ha senso metterci anche la rete, non perché l'attesa blocchi, ma perché una UI occupata non ritardi lo scaricamento. Se il calcolo deve restare sul main thread si spezza e si cede il turno con `setTimeout` o `scheduler.yield()`, come un attore che si manda \"continua\". `await Promise.resolve()` non cede il turno: la ripresa è un microtask, e i microtask si svuotano tutti prima di passare al task successivo o al rendering (misurato con Node, 20 pezzi da 10 ms e un timer da 1 ms: 0 scatti del timer nel mezzo, contro 20 con `setTimeout`). `await` e `poll` sono la stessa idea: un event loop dorme e poi riprende il lavoro sospeso. In JavaScript il punto e le variabili li ricorda il linguaggio; in C li ricordi tu, con lo stato dell'attore e `actor_become`."
+    },
+    {
+      "q": "`actor_send` restituisce `false`: chi rilascia il blocco del messaggio? Cosa succede se lo fa `actor_send`?",
+      "concept": "actor-model/c-blocchi-possesso",
+      "difficulty": 2,
+      "a": "Lo rilascia il mittente: con `false` il riferimento non è mai passato alla mailbox, quindi è ancora suo, e può rilasciarlo o riprovare con lo stesso blocco. Se lo rilasciasse `actor_send`, il mittente resterebbe con un puntatore a memoria liberata. Provato in una copia: falliscono due test con `heap-use-after-free`. In \"un blocco rifiutato resta al mittente\" l'errore esce subito, quando il test legge `b->refcount`. Nella catena il `main` rimanda il blocco già liberato, e ASan se ne accorge solo in `filter`, in un altro attore e dopo un `system_run`: l'errore si vede lontano dalla causa. Per questo `actor_send` non cambia nella tappa 2."
+    },
+    {
+      "q": "In `system_run`, perché `block_release` viene dopo il comportamento, e perché sulla copia locale e non sullo slot della mailbox?",
+      "concept": "actor-model/c-blocchi-possesso",
+      "difficulty": 2,
+      "a": "Dopo, perché durante il comportamento `m->block` è in prestito e deve essere vivo: rilasciandolo prima, un blocco con un solo proprietario sarebbe già liberato mentre l'attore lo legge. Sulla copia locale, perché dopo il dequeue lo slot è di nuovo libero e il comportamento può averlo riscritto. Con una mailbox da un posto, un attore che manda a se stesso un blocco nuovo lo mette proprio in quello slot: rilasciando il blocco dello slot si libera quello **nuovo**, ancora in attesa (use-after-free alla consegna dopo), e quello **vecchio** non lo libera più nessuno (leak). Il test \"rispondere a se stesso\" lo scopre."
+    },
+    {
+      "q": "Un attore si rimanda il messaggio ricevuto con `actor_send(self, *m)`. Se il messaggio porta un blocco, cosa va storto e come si scrive giusto?",
+      "concept": "actor-model/c-blocchi-possesso",
+      "difficulty": 2,
+      "a": "`*m` copia il puntatore, non aggiunge un proprietario. Passo per passo: `block_new` → refcount 1; dopo la send i proprietari sono due (il messaggio consegnato e quello in mailbox) ma il refcount è ancora 1: l'errore è qui. Quando il comportamento ritorna, `system_run` rilascia, il refcount va a 0 e il blocco viene liberato, mentre la mailbox ha ancora il puntatore. ASan se ne accorge più tardi: alla seconda consegna, in `block_release` (o nel comportamento, se legge il blocco), oppure in `system_free` se il ciclo si ferma prima; intanto `block_live()` dice 0. Giusto: `block_retain(m->block)` prima della send (il refcount fa 1 → 2 → 1 a ogni giro) e, se la send restituisce `false`, `block_release(m->block)`. Con `block_retain(NULL)` che non fa niente, lo stesso codice vale anche per i messaggi senza blocco."
+    },
+    {
+      "q": "Prestito o possesso: cosa cambierebbe se il blocco fosse di chi lo riceve, invece di essere rilasciato da `system_run`?",
+      "concept": "actor-model/c-blocchi-possesso",
+      "difficulty": 2,
+      "a": "Con il possesso ogni comportamento dovrebbe chiudere i conti con il blocco su **ogni** percorso di uscita: rilasciarlo **oppure** passarlo a qualcun altro, mai tutti e due (se la send riesce, un `block_release` in più toglie il riferimento del destinatario). Il blocco di un messaggio ignorato, come i `TICK` di `paused`, diventerebbe un leak. Inoltrare sarebbe più semplice: nessun `block_retain`, il riferimento passa avanti, e si rilascia solo se la send restituisce `false`. Con il prestito è il contrario: ignorare e leggere non costano niente, e lavora solo chi vuole tenere o inoltrare. Cambia anche l'errore tipico: con il possesso si dimentica un release (un leak, silenzioso: ASan non lo segnala con `detect_leaks=0`), con il prestito si dimentica un retain (un use-after-free, che ASan segnala). Il caso più comune, leggere e basta, è anche quello in cui con il prestito non c'è niente da ricordare."
+    },
+    {
+      "q": "Una precondizione violata (`size >= 1`): commento, `assert`, `if` con `exit` o `return NULL`?",
+      "concept": "actor-model/c-blocchi-possesso",
+      "difficulty": 2,
+      "a": "Il commento dichiara il contratto, ma non lo controlla nessuno. `assert(size >= 1)` (`<assert.h>`) lo controlla mentre il programma gira: se è falso stampa condizione, file e riga e chiama `abort`. Serve per gli errori di chi programma; con `-DNDEBUG` sparisce dal codice (`-O2` da solo non lo toglie), quindi dentro non vanno effetti collaterali: `assert(actor_send(a, m))` non invierebbe più niente. Per quello che può succedere davvero (memoria finita, un `Content-Length` assurdo dalla rete) serve un `if` che resta sempre: o si esce, come `xmalloc`, o si restituisce un errore documentato. `NULL` da `block_new` ha un rischio in più: in un `Message` `NULL` vuol già dire \"nessun dato\", quindi se chi chiama non lo controlla, chi riceve scarta il messaggio e il dato sparisce in silenzio. `block_new` usa `assert` per `size >= 1` e `NULL`, scritto in `actor.h`, per l'overflow: chi passa una dimensione che viene da fuori deve controllarlo."
+    },
+    {
+      "q": "`block_new(SIZE_MAX - 8)` senza controlli: quanti byte chiede a `malloc`, e cosa succede? Come si scopre il wrap-around senza fare la somma?",
+      "concept": "actor-model/c-blocchi-possesso",
+      "difficulty": 2,
+      "a": "`sizeof(Block)` è 24 e l'aritmetica di `size_t` è modulo `SIZE_MAX + 1`: `SIZE_MAX - 8 + 24` fa 15. `malloc(15)` riesce, ma l'intestazione da sola ne occupa 24: già `b->len = 0` scrive fuori (ASan: `heap-buffer-overflow`). In più `b->size` vale `SIZE_MAX - 8`, quindi anche chi controlla `size` prima di scrivere esce dai limiti. Il controllo non può fare la somma, che è proprio quella che si riavvolge: si sottrae dal massimo, `if (SIZE_MAX - size < sizeof(Block))`, e la sottrazione non può andare sotto zero. Con `<` e non `<=`: per `size = SIZE_MAX - 24` la somma fa esattamente `SIZE_MAX`, senza wrap-around (quella `malloc` fallirebbe comunque, ma per un altro motivo). `SIZE_MAX` sta in `<stdint.h>`."
     }
   ]
 }
