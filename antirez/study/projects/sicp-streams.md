@@ -61,6 +61,7 @@ make play                            # facoltativo: tappa 6, lo stream suona (SD
 - [Stream in C: chi possiede le celle](../notes/sicp-streams.md#stream-in-c-chi-possiede-le-celle)
 - [Stream in C: i cicli e l'arena](../notes/sicp-streams.md#stream-in-c-i-cicli-e-larena)
 - [Stream in C: il ponte verso il player](../notes/sicp-streams.md#stream-in-c-il-ponte-verso-il-player)
+- [Stream dalla rete: fetch, HTML e socket](../notes/sicp-streams.md#stream-dalla-rete-fetch-html-e-socket)
 
 ## Prossimo passo consigliato
 Il **player vero** (README di `sicp/streams-c/`, "Dopo l'ultima tappa"): un ring buffer di PCM come `Source` (un produttore e un consumatore: due atomici), la callback di SDL che tira con `stream_fill` senza chiedere più dei campioni disponibili e mette zeri quando la rete non tiene il passo, le celle da un pool preallocato invece di `malloc` nel thread audio.

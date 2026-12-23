@@ -371,6 +371,29 @@
         "memoria-c/refcount-retain-release"
       ],
       "difficulty": 3
+    },
+    {
+      "id": "sicp-streams/stream-dalla-rete",
+      "title": "Stream dalla rete: fetch, HTML e socket",
+      "summary": "Uno stream dalla rete esiste mentre i dati arrivano: fetch si risolve agli header e response.body si legge un pezzo alla volta. La rete è push, la lettura è pull, e in mezzo c'è un buffer limitato con la backpressure di TCP. In JavaScript la coda restituisce una Promise (\"non ancora\" distinto da \"finito\") e la memo è indispensabile perché il reader va solo in avanti. Streaming HTML: guscio subito, poi i pezzi quando i dati sono pronti. In C una Source su un socket blocca il thread, e con O_NONBLOCK lo stream sembra finito: per questo fra attori viaggiano messaggi, e gli stream restano dentro un attore.",
+      "turns": [],
+      "projects": [
+        "sicp-streams"
+      ],
+      "code_refs": [
+        "sicp/streams/src/generators.ts",
+        "sicp/streams-c/stream.c",
+        "sicp/streams-c/stream.h",
+        "networking/client_http.c"
+      ],
+      "related": [
+        "sicp-streams/generatori",
+        "sicp-streams/memo",
+        "sicp-streams/c-ponte-player",
+        "actor-model/poll-event-loop",
+        "actor-model/js-event-loop-microtask"
+      ],
+      "difficulty": 3
     }
   ],
   "projects": [
@@ -418,7 +441,8 @@
         "sicp-streams/c-map-filter-contesto",
         "sicp-streams/c-chi-possiede",
         "sicp-streams/c-arena",
-        "sicp-streams/c-ponte-player"
+        "sicp-streams/c-ponte-player",
+        "sicp-streams/stream-dalla-rete"
       ]
     }
   ],
@@ -1217,6 +1241,30 @@
       "concept": "sicp-streams/c-ponte-player",
       "difficulty": 3,
       "a": "Tutta la memoria nasce prima di far partire l'audio e viene **riusata**: il pool non chiama mai `free`. Un solo pool con slot della dimensione massima (56 byte, anche per gli ambienti da 16 e 32) spreca poco su poche decine di slot ed è molto più semplice di una lista per dimensione. L'array è l'elenco degli slot **liberi in questo momento**, usato come stack: `alloc` = pop, `release(p)` = push di `p`. O(1), nessuna ricerca. Il bug da evitare: una `release` che sposta solo l'indice (o la coda, in un ring buffer) ignora quale puntatore riceve, e funziona solo se le celle muoiono nell'ordine in cui sono nate, cosa che non succede (un ambiente muore quando la sua coda è calcolata, la cella resta). Lo stack riusa per primo lo slot liberato più di recente, ancora caldo in cache. Dimensione: si **misura**: con la catena di `play.c` le allocazioni vive sono 12 a regime ma il picco durante un avanzamento è 16 (nascono celle e ambienti nuovi, e intanto la cascata libera ambienti e celle vecchie): un conto a mente dava 18. Il picco cambia con la catena, quindi serve una politica per la lista vuota: `NULL` farebbe andare in crash `cons_stream`; l'errore deve risalire fino a `feed`, che per quella chiamata mette zeri. In sviluppo il pool tiene il massimo di slot usati e fa scattare un `assert` se si svuota."
+    },
+    {
+      "q": "Uno stream che arriva da un server (`fetch`): si salva tutto in un buffer e poi si crea lo stream da quel buffer? È push o pull?",
+      "concept": "sicp-streams/stream-dalla-rete",
+      "difficulty": 2,
+      "a": "No: lo stream esiste mentre i dati arrivano. `fetch` si risolve quando arrivano gli header, e `response.body` è un `ReadableStream` che si legge un pezzo alla volta (misurato con tre pezzi ogni 300 ms: `fetch` risolta a 32 ms, `read()` a 34, 332 e 633 ms, fine a 939). \"Aspetto tutto e poi uso\" è `await response.text()`. È push e pull insieme: la rete spinge i byte quando vuole, chi legge tira il prossimo pezzo con `read()`, e in mezzo c'è un buffer **limitato**. Quando è pieno il freno risale fino al server (backpressure, con la finestra di TCP): un server che voleva mandare 200 MB a un client che non leggeva si è fermato a 0,81 MB, e ha ripreso quando il client ha iniziato a leggere."
+    },
+    {
+      "q": "Che cos'è il `reader` di `response.body.getReader()`? Come diventa uno stream alla SICP, e cosa succede se la coda non è memoizzata?",
+      "concept": "sicp-streams/stream-dalla-rete",
+      "difficulty": 2,
+      "a": "È un `ReadableStreamDefaultReader<Uint8Array>`: `read()` restituisce una Promise di `{ done, value }`, quindi è quasi l'`Iterator` di `gen_to_stream` con il risultato dentro una Promise (`cancel()` corrisponde a `return()`). La coda dello stream diventa `() => Promise<Stream>`: legge un pezzo e costruisce la cella dopo. La Promise in attesa vuol dire \"non ancora\", `done` vuol dire \"finito\". Il reader ha uno stato e va solo in avanti: **senza memo**, chiamare due volte la coda della stessa cella fa due `read()` e dà due risultati diversi (con A, B, C: la prima volta B, la seconda C, e B è perso per chi arriva dopo). Con la memo la seconda chiamata restituisce la stessa cella. I pezzi sono byte e possono spezzare un carattere (`è` occupa 2 byte): serve un solo `TextDecoder` con `decode(value, { stream: true })`; un decoder nuovo per pezzo produce `��`. Un secondo `getReader()` sullo stesso stream lancia un `TypeError`: un consumatore alla volta."
+    },
+    {
+      "q": "Come funziona lo \"streaming HTML\" (per esempio nel nuovo sito di X)? Perché uno script `defer` lo rovina?",
+      "concept": "sicp-streams/stream-dalla-rete",
+      "difficulty": 2,
+      "a": "Non c'è una `fetch` scritta in JavaScript: è la normale risposta alla navigazione, e il browser interpreta l'HTML mentre arriva. Il server manda subito il guscio con dei segnaposto, tiene aperta la connessione mentre aspetta i dati, e manda ogni pezzo di HTML quando il suo dato è pronto. In React ogni pezzo è un confine `Suspense`: arriva in fondo al documento e un piccolo script lo sposta al posto del segnaposto, così l'ordine di arrivo non conta. Il guadagno è che il contenuto sta nella prima risposta, invece di: guscio, JavaScript, esecuzione, richiesta dei dati, render. Nell'articolo di X (4 novembre 2026), su Slow 4G il primo post compare a 2,7 secondi contro 23,9. Uno script `defer` parte solo quando il documento è stato letto tutto, cioè dopo il pezzo più lento: X è passata ad `async`, così il guscio diventa interattivo subito. Ai crawler verificati il server manda invece il documento intero, quando è tutto pronto."
+    },
+    {
+      "q": "In C si può trasformare un socket in uno stream SICP con `source_to_stream`? Quali sono i limiti, e cosa vogliono dire `read` = 0 e `read` = -1?",
+      "concept": "sicp-streams/stream-dalla-rete",
+      "difficulty": 3,
+      "a": "Sì: basta una `Source` che fa `read` sul socket, e forzare la coda legge dalla rete (se nessuno la forza, il buffer del kernel si riempie e TCP rallenta il server). I limiti: (1) in C non c'è la Promise, quindi se i byte non ci sono `read` **blocca il thread**: va bene in un thread dedicato, non in un attore. Con `O_NONBLOCK` `read` dà -1 con `EAGAIN` (\"non ancora\"), ma `Source` sa dire solo `true` o `false`: lo stream sembra finito, e per la memo resta finito per sempre. (2) `Value` è un `double`: un byte per cella costa una `read` e due allocazioni; serve uno stream di blocchi, e ogni cella deve possedere il suo, perché puntatori a un unico `recv_buf` vedrebbero tutti i byte dell'ultima lettura. (3) TCP non ha chunk: una `read` taglia dove capita, e i chunk di `Transfer-Encoding: chunked` li ricostruisce il parser HTTP. (4) Chi tiene la testa tiene vivo tutto quello che ha scaricato: serve `stream_advance`. `read` = 0: l'altro ha chiuso in modo ordinato (se manca una parte del corpo, la risposta è troncata). `read` = -1: guarda `errno`; `EAGAIN` ed `EINTR` vogliono dire riprova, `ECONNRESET` o `ETIMEDOUT` che la connessione è persa e va rifatta. In metropolitana c'è un terzo caso: il segnale sparisce e non arriva **né 0 né -1**, solo silenzio, quindi serve un timeout."
     }
   ]
 }

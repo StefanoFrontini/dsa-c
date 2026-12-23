@@ -25,7 +25,7 @@ le poche imprecisioni trovate (spiegazioni semplificate in modo scorretto) sono 
 | Audio player: decodifica e riproduzione | giu → lug | 194-242 | [audio](notes/audio.md) | 18 |
 | Actor model ed event loop | giu → lug, dic → | 220-221, 243-269 | [actor-model](notes/actor-model.md) | 22 |
 | SICP (picture language) e logica combinatoria | lug → ott | 270-336 | [sicp-combinatori](notes/sicp-combinatori.md) | 17 |
-| Stream (SICP 3.5) in TypeScript | ott → | — | [sicp-streams](notes/sicp-streams.md) | 18 |
+| Stream (SICP 3.5) in TypeScript | ott → | — | [sicp-streams](notes/sicp-streams.md) | 19 |
 
 Percorso: memoria/refcount (toyforth) → parsing (chord parser in 3 tecniche) → monoidi → Pratt e alberi →
 MapReduce con i thread → networking e HLS → audio player multithread → actor model → SICP e combinatori → **stream (SICP 3.5)**.

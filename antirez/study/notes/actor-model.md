@@ -131,6 +131,7 @@ Chiusura su Chrome (processi, Mojo, web worker, wasm: 267-269). Il codice risult
     ritorna subito a ogni giro (spin) e `q` non esce. Usa `fd = -1` (poll lo ignora) finché il socket non esiste;
   - su macOS `poll()` non supporta i device: su `/dev/tty` ritorna `POLLNVAL` (man page, sezione BUGS); su stdin
     (pty del terminale) funziona.
+- **Rete e stream** (domanda 35): nel player la rete resta push (`poll` → messaggio con un `Block`); fra due attori viaggiano messaggi, gli stream stanno dentro un attore. Vedi [Stream dalla rete](sicp-streams.md#stream-dalla-rete-fetch-html-e-socket).
 - Turni: 260, 262
 
 ### Tastiera in modo non canonico (termios)
@@ -180,6 +181,7 @@ Chiusura su Chrome (processi, Mojo, web worker, wasm: 267-269). Il codice risult
 - Decisioni: hai notato che `queueMicrotask` è la coda delle Promise (247): corretto.
 - Lezione: un ping-pong infinito di microtask non fa stack overflow ma **blocca la pagina** (il rendering non avviene
   mai finché la coda microtask non si svuota).
+- **`await` o worker** (domanda 36): `await` risolve l'attesa (sospende la funzione, non il thread), il worker il calcolo. Per spezzare un calcolo serve un task nuovo (`setTimeout`, `scheduler.yield()`): con `await Promise.resolve()` la ripresa è un microtask e la pagina resta bloccata.
 - Turni: 246-247
 
 ### Attori in stile funzionale (closure al posto di classi/struct)
@@ -336,3 +338,5 @@ Chiusura su Chrome (processi, Mojo, web worker, wasm: 267-269). Il codice risult
 32. Quanto è diversa un'architettura ad attori da una architettura event-driven?
 33. Il pub/sub lega l'event-driven agli attori?
 34. Attori + pub/sub vanno bene anche per il web, con gli elementi del DOM iscritti a topic su cui scrivono gli attori? O per il DOM serve un'altra architettura?
+35. Nel player ad attori la lettura dalla rete (`readChunk`) deve diventare uno stream di blocchi da un socket?
+36. `await` o un web worker: quale serve per non bloccare il main thread? E perché `await Promise.resolve()` in un ciclo non basta?
