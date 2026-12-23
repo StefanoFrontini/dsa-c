@@ -1,15 +1,18 @@
 /* Attori in C (firme e contratti in actor.h, percorso in README.md). */
 
 #include "actor.h"
-
+#include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdint.h>
 
 #define TODO(tappa)                                                            \
   do {                                                                         \
     fprintf(stderr, "TODO tappa %d: %s da implementare\n", tappa, __func__);   \
     abort();                                                                   \
   } while (0)
+
+static size_t live_blocks = 0;
 
 /*  Allocation wrappers */
 
@@ -19,6 +22,12 @@ static void *xmalloc(size_t size) {
     fprintf(stderr, "Out of memory allocation %zu bytes\n", size);
     exit(1);
   }
+  return ptr;
+}
+
+static void *block_malloc(size_t size) {
+  void *ptr = xmalloc(size);
+  live_blocks++;
   return ptr;
 }
 
@@ -67,6 +76,7 @@ static void actor_push(System *sys, Actor *a) {
 
 Actor *actor_new(System *sys, const char *name, Behavior behavior, void *state,
                  size_t mailbox_capacity) {
+  assert(mailbox_capacity >= 1);
   Actor *a = xmalloc(sizeof(Actor));
   a->name = name;
   a->behavior = behavior;
@@ -137,6 +147,7 @@ size_t system_run(System *sys, size_t max_rounds) {
         is_running = true;
         Message m = message_dequeue(a);
         a->behavior(a, &m);
+        block_release(m.block);
         messages++;
       }
     }
@@ -148,6 +159,11 @@ size_t system_run(System *sys, size_t max_rounds) {
 void system_free(System *sys) {
   for (size_t i = 0; i < sys->len; i++) {
     Actor *a = sys->array[i];
+    for (size_t j = 0; j < a->mailbox_len; j++) {
+      Message m =
+          a->mailbox_array[((a->mailbox_head + j) % a->mailbox_capacity)];
+      block_release(m.block);
+    }
     free(a->mailbox_array);
     free(a);
   }
@@ -164,20 +180,31 @@ void system_free(System *sys) {
  * mailbox). Leggi le regole in actor.h. */
 
 Block *block_new(size_t size) {
-  (void)size;
-  TODO(2);
+  assert(size >= 1);
+  if (SIZE_MAX - size < sizeof(Block)) return NULL;
+  Block *b = block_malloc(sizeof(Block) + size);
+  b->len = 0;
+  b->refcount = 1;
+  b->size = size;
+  return b;
 }
 
 Block *block_retain(Block *b) {
-  (void)b;
-  TODO(2);
+  if(b == NULL) return NULL;
+  b->refcount++;
+  return b;
 }
 
 void block_release(Block *b) {
-  (void)b;
-  TODO(2);
+  if (b == NULL) return;
+  if (b->refcount > 1) {
+    b->refcount--;
+  } else {
+    free(b);
+    live_blocks--;
+  }
 }
 
 size_t block_live(void) {
-  TODO(2);
+  return live_blocks;
 }

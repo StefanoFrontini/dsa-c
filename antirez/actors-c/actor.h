@@ -114,10 +114,10 @@ struct Block {
 };
 
 /* Un blocco nuovo di size byte (size >= 1), con len 0 e refcount 1: l'unico
- * riferimento è di chi chiama. Intestazione e dati in una sola allocazione. */
+ * riferimento è di chi chiama. Intestazione e dati in una sola allocazione. Ritorna NULL se size + sizeof(Block) va in overflow */
 Block *block_new(size_t size);
 
-/* Un proprietario in più. Restituisce b, così si scrive mio = block_retain(b). */
+/* Un proprietario in più. Restituisce b, così si scrive mio = block_retain(b). block_retain(NULL) non fa niente (i messaggi senza blocco) */
 Block *block_retain(Block *b);
 
 /* Un proprietario in meno: quando non ne resta nessuno il blocco viene
