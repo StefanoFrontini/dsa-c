@@ -1,0 +1,13 @@
+{
+  "name": "Prova audio a schermo bloccato",
+  "short_name": "Prova audio",
+  "lang": "it",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#14171a",
+  "theme_color": "#14171a",
+  "icons": [
+    { "src": "icona-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icona-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Prova audio a schermo bloccato</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icona-180.png">
+  <link rel="apple-touch-icon" href="icona-180.png">
+  <link rel="stylesheet" href="stile.css">
+</head>
+<body>
+  <main>
+    <h1>Prova audio a schermo bloccato</h1>
+    <ol>
+      <li>Scegli un’uscita audio e tocca <strong>Avvia</strong>: senti una nota diversa ogni secondo.</li>
+      <li>Blocca il telefono e aspetta almeno 2 minuti, ascoltando.</li>
+      <li>Sbloccalo e torna qui: sotto trovi cosa è successo.</li>
+    </ol>
+
+    <fieldset>
+      <legend>Uscita audio</legend>
+      <div class="scelta">
+        <input type="radio" name="modo" id="m-diretta" value="diretta" checked>
+        <label for="m-diretta">A. AudioWorklet diretto</label>
+      </div>
+      <div class="scelta">
+        <input type="radio" name="modo" id="m-elemento" value="elemento">
+        <label for="m-elemento">B. AudioWorklet dentro un elemento audio</label>
+      </div>
+      <div class="scelta">
+        <input type="radio" name="modo" id="m-file" value="file">
+        <label for="m-file">C. File audio normale, per confronto</label>
+      </div>
+    </fieldset>
+
+    <button type="button" id="comando" class="principale">Avvia</button>
+    <p id="stato" role="status"></p>
+
+    <h2>Risultati</h2>
+    <p id="nessuno">Ancora nessuno.</p>
+    <ol id="risultati"></ol>
+    <div class="azioni">
+      <button type="button" id="copia">Copia il rapporto</button>
+      <button type="button" id="cancella">Cancella i risultati</button>
+    </div>
+
+    <h2>Eventi</h2>
+    <pre id="eventi" tabindex="0" role="region" aria-label="Eventi registrati"></pre>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
