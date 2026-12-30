@@ -74,6 +74,9 @@ const char *actor_name(const Actor *a);
 /* Quanti messaggi aspettano nella mailbox di a. */
 size_t actor_pending(const Actor *a);
 
+/* La capacità della mailbox di a. */
+size_t actor_capacity(const Actor *a);
+
 /* Consegna i messaggi a giri (vedi "Equità") finché tutte le mailbox sono vuote
  * o sono passati max_rounds giri. Restituisce quanti messaggi ha consegnato. */
 size_t system_run(System *sys, size_t max_rounds);

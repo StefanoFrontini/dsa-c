@@ -135,6 +135,10 @@ size_t actor_pending(const Actor *a) {
   return a->mailbox_len;
 }
 
+size_t actor_capacity(const Actor *a){
+  return a->mailbox_capacity;
+}
+
 size_t system_run(System *sys, size_t max_rounds) {
   bool is_running = true;
   size_t rounds = 0;

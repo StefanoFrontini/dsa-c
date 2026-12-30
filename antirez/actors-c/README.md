@@ -29,7 +29,7 @@ Molte di queste cose le hai già viste nel browser:
 
 ```sh
 cd antirez/actors-c
-make t1          # solo la tappa 1 (t2 per la 2)
+make t1          # solo la tappa 1 (t2 per la 2, t3 per la 3)
 make test        # tutte le tappe
 make clean
 ```
@@ -45,9 +45,9 @@ Valgono le regole degli stream in C:
 
 1. **Attori, mailbox e il ciclo che consegna i messaggi** (fatta).
 2. **Blocchi che passano di mano**: un messaggio che porta 4 KB di audio non si copia a ogni invio. Chi possiede il
-   blocco, chi lo libera se la mailbox lo rifiuta, e cosa succede ai blocchi rimasti nelle mailbox alla fine (pronta).
+   blocco, chi lo libera se la mailbox lo rifiuta, e cosa succede ai blocchi rimasti nelle mailbox alla fine (fatta).
 3. **Push, pull e demand**: un produttore veloce e un consumatore lento. Prima tutto push (cosa si rompe?), poi la
-   demand: le mailbox restano limitate e non si perde niente.
+   demand: le mailbox restano limitate e non si perde niente (pronta: le firme le scrivi tu).
 4. **Uno stream dentro un attore**: la pipeline della tappa 6 degli stream, su blocchi invece che su campioni (volume,
    `smooth`, un misuratore di livello), dentro un attore e mai fra due attori.
 5. **Il terminale: tastiera, timer e schermo**: la tastiera e i timer non sono attori. `poll` li trasforma in
@@ -69,7 +69,7 @@ Dopo la tappa 6, prima del player:
 7. **La verifica formale, con Breeze** (dopo il player ad attori): cosa vuol dire dimostrare che un pezzo di codice
    rispetta una specifica, cosa aggiunge ai test e cosa no. [È già scritta qui sotto](#tappa-7--la-verifica-formale-con-breeze).
 
-Le tappe dalla 3 alla 6 le preparo quando arrivi lì, così le adattiamo a come hai scritto le precedenti. Le tappe 1 e 2
+Le tappe dalla 4 alla 6 le preparo quando arrivi lì, così le adattiamo a come hai scritto le precedenti. Le tappe 1 e 2
 hanno firme e test già pronti; dalla 3 l'impalcatura si riduce: ti do l'obiettivo e i comportamenti attesi, e firme,
 contratti di proprietà e parte dei test li scrivi tu. La 7 è già scritta, ma i pezzi del player da verificare li
 scegliamo quando il player c'è.
@@ -223,6 +223,110 @@ Domande per te:
 8. **Il contatore.** `block_live` legge una variabile `static` globale. Cosa conta, se nel programma ci sono due
    `System`? E se due thread creano e liberano blocchi insieme? Come verifichi che non restino blocchi né altra
    memoria dopo `system_free`?
+
+---
+
+## Tappa 3 — Push, pull e demand
+
+In questa tappa le firme le scrivi tu. `actor.h` e `actor.c` **non cambiano**: la demand è un messaggio come gli altri,
+con un `type`, il numero di blocchi chiesti in `value` e `block` a `NULL`. La conoscono solo i due attori che la usano.
+`type` è un `int` scelto da chi usa la libreria, quindi l'`enum` dei messaggi sta nei file nuovi.
+
+| file | cosa contiene |
+|---|---|
+| `flow.h` | i tipi di messaggio, le struct di stato, le firme, i contratti |
+| `flow.c` | i comportamenti del produttore e del consumatore |
+| `test/test_03_flusso.c` | i tuoi test (parti da `test_02_blocchi.c`: stesso `test.h`, stesso `main`) |
+
+`make t3` li compila insieme ad `actor.c`. `make test` include la tappa 3 da quando esiste il file di test.
+
+**Come procediamo**
+1. Scrivi `flow.h`, senza corpi, e fammelo vedere: una firma si corregge più facilmente prima di avere il codice.
+2. Scrivi 3 o 4 test, scegliendo fra i comportamenti qui sotto, e poi `flow.c`. Una parte alla volta: A, B, C.
+3. Aggiungo i miei test sulle tue firme, e confrontiamo le firme con quelle che avrei scritto io.
+
+Il produttore è una sorgente finta di N blocchi da 4096 byte, numerati: il blocco i-esimo ha `data[0] == i`. Il
+consumatore annota il numero di ogni blocco che usa, nell'ordine. Riceve un messaggio per giro, quindi è lui il lento.
+
+### Parte A — Tutto push
+
+Il produttore va da solo: a ogni messaggio crea **3** blocchi, li manda e si rimanda un messaggio per continuare, finché
+ne ha creati **100**. Il consumatore ha una mailbox da **4**. Se la send viene rifiutata, il blocco si butta.
+
+Comportamenti attesi:
+- il consumatore non riceve tutti i blocchi, e nella sequenza ci sono dei buchi;
+- ricevuti + rifiutati = 100;
+- alla fine `block_live()` è 0: anche un blocco rifiutato va rilasciato.
+
+**Prima di eseguirlo, scrivi quanti blocchi ti aspetti che arrivino.** Poi prova con una mailbox da 64: il problema è
+risolto?
+
+### Parte B — La demand
+
+Il consumatore ha una **finestra** W: quanti blocchi può aver chiesto e non ancora usato. Parte con un messaggio di avvio
+dal `main` e chiede W blocchi; ne chiede un altro ogni volta che ne ha usato uno. Il produttore tiene il conto dei
+blocchi chiesti e non ancora mandati, e non ne crea mai uno che nessuno ha chiesto.
+
+Comportamenti attesi, con 100 blocchi, W = 4 e una mailbox da 4 per il consumatore:
+1. arrivano tutti e 100, in ordine, e nessuna send viene rifiutata (nemmeno quelle della demand);
+2. non ci sono mai più di W blocchi vivi, e il conto del produttore non supera mai W;
+3. senza il messaggio di avvio non nasce nessun blocco;
+4. vale anche con W = 1, con N più piccolo di W, con N = 0, e scambiando l'ordine di nascita dei due attori.
+
+La rete non ha sempre dati pronti. Un messaggio dal `main` al produttore dice "ci sono altri k blocchi pronti":
+
+5. **dati pronti, nessuna demand**: non nasce nessun blocco, ma quando arriva la demand i dati ci sono ancora;
+6. **demand, nessun dato**: il comportamento ritorna subito, senza aspettare, e i blocchi partono appena i dati arrivano;
+7. con W = 2 e una demand di 2, se è pronto un solo blocco parte quello, e la seconda richiesta non va persa.
+
+### Parte C — Pausa e fine
+
+Nella mailbox del consumatore arrivano anche messaggi di controllo, che hanno bisogno di **posti riservati**: mailbox da
+4, W = 2. Il messaggio di pausa dice lo stato voluto (1 suona, 0 pausa), non "cambia"; quello di fine lo manda il
+produttore dopo l'ultimo blocco.
+
+Comportamenti attesi, con 10 blocchi:
+1. in pausa nessun blocco viene usato. Quelli già chiesti arrivano lo stesso e non si perdono, ma sono al massimo W;
+2. alla ripresa si riparte da dove si era rimasti: tutti e 10, in ordine;
+3. due messaggi di pausa di fila hanno lo stesso effetto di uno solo;
+4. il consumatore è *finito* quando ha **usato** l'ultimo blocco, non quando riceve il messaggio di fine: prova con la
+   fine che arriva durante la pausa;
+5. nessuna send viene rifiutata, e alla fine `block_live()` è 0.
+
+### Cosa decidere in `flow.h`
+
+- I **tipi di messaggio**: per ognuno, chi lo manda, chi lo riceve, cosa c'è in `value` e in `block`.
+- Lo **stato** di ogni attore. Per ogni campo chiediti se si può ricavare da un altro: due campi che dicono la stessa
+  cosa prima o poi non sono d'accordo.
+- Come si **collegano**: il produttore deve conoscere il consumatore e viceversa, ma uno dei due nasce prima.
+- Come un **test** vede il risultato: quanti blocchi, quali, quanti rifiutati.
+- I **contratti**, nei commenti: chi possiede lo stato e quanto deve vivere, chi possiede ogni blocco in ogni momento
+  (anche in pausa), le precondizioni (W, capacità delle due mailbox) e chi le controlla.
+
+<details><summary>Suggerimento</summary>
+
+- Un comportamento ha già la sua firma: `Behavior`. Le firme davvero nuove sono poche.
+- Per il collegamento ci sono due strade: un campo dello stato riempito dopo `actor_new`, oppure `m->from`. Quale
+  funziona anche se il primo messaggio arriva dal `main`?
+- Nella parte B il produttore può spedire in due momenti: quando arriva la demand e quando arrivano i dati. La regola è
+  la stessa nei due casi.
+- In pausa il consumatore tiene dei blocchi oltre la fine del comportamento: è il terzo verbo della tappa 2.
+- Quando un blocco è "usato", in pausa? Da lì si capisce quando chiederne un altro.
+</details>
+
+Domande per te:
+1. **Una mailbox più grande.** Nella parte A, con 64 posti si perdono meno blocchi. Con 100.000 blocchi invece di 100
+   cosa succede? Quando un buffer più grande è la soluzione giusta e quando rimanda soltanto il problema?
+2. **Il silenzio.** Se una demand va persa le mailbox si svuotano e `system_run` ritorna come se il lavoro fosse finito.
+   Come distingui, in un test e nel player, "finito" da "bloccato"?
+3. **Chi garantisce i posti riservati?** La mailbox non sa quali messaggi sono di controllo. Cosa succede se il `main`
+   manda tre messaggi di pausa prima che il primo venga consegnato? Dove scriveresti la regola?
+4. **W = 1.** Funziona, quindi perché usarne di più? Pensa a un produttore che impiega un secondo a rispondere, come la
+   rete, e al suono che non deve fermarsi.
+5. **Uno alla volta o a gruppi.** Chiedere un blocco dopo ognuno usato manda tanti messaggi di demand quanti sono i
+   blocchi. E se il consumatore chiedesse W/2 blocchi ogni W/2 usati? Cosa ci guadagni e cosa rischi?
+6. **Nel browser.** Un `ReadableStream` ha `highWaterMark`, `desiredSize` e `pull()`. A cosa corrispondono qui? E la
+   finestra TCP?
 
 ---
 
